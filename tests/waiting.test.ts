@@ -113,11 +113,12 @@ describe('a save or a deletion', () => {
   })
 
   it.each([
-    ['save', saveNothing],
-    ['deletion', deletion],
-  ])('ends an older preview that was waiting, by a %s', async (_, change) => {
+    ['save', saveNothing, items],
+    ['deletion', deletion, items],
+    ['deletion', deletion, []],
+  ])('ends an older preview that was waiting, by a %s', async (_, change, chosen) => {
     await restarted()
-    const { reply, go } = await waiting(preview)
+    const { reply, go } = await waiting(() => preview(chosen))
     expect((await change()).status).toBe(200)
     go()
     expect((await reply).status).toBe(409)
