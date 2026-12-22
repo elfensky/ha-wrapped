@@ -110,6 +110,19 @@ it('distinguishes partial, absent and measured-zero months in the chart and its 
   expect(detail().textContent).not.toMatch(/Highest month|per day/)
 })
 
+it('does not rank a lone month or present equal complete months as a peak', () => {
+  const data = home()
+  const room = data.rooms[1]!
+  room.months = room.months.map((m, i) => (i === 0 ? m : reading(null, m.expected)))
+  room.total = room.months[0]!
+  data.rooms = [room]
+  mountCosts(root, data)
+  expect(detail().textContent).not.toContain('Highest')
+  room.months[1] = reading(30, 1344)
+  mountCosts(root, data)
+  expect(detail().textContent).toContain('Every complete month came to €30.00')
+})
+
 it('compares a three-month peak with the other nine using calendar days, even for two devices', () => {
   const data = home()
   const kitchen = data.rooms[1]!

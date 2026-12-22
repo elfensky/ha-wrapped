@@ -271,11 +271,15 @@ function pattern(months: string[], current: Series) {
   const leaders = complete.filter((u) => money(u.cost) === money(peak)).map((u) => u.month)
   if (complete.length < 12) {
     const best =
-      leaders.length === 1
-        ? 'Highest complete month was ' + monthText(leaders[0]!) + ' at ' + money(peak) + '. '
-        : leaders.length > 1
-          ? leaders.length + ' complete months shared the high of ' + money(peak) + '. '
-          : ''
+      complete.length < 2
+        ? ''
+        : leaders.length === complete.length
+          ? 'Every complete month came to ' + money(peak) + '. '
+          : leaders.length === 1
+            ? 'Highest complete month was ' + monthText(leaders[0]!) + ' at ' + money(peak) + '. '
+            : leaders.length > 1
+              ? leaders.length + ' complete months shared the high of ' + money(peak) + '. '
+              : ''
     return el(
       'p',
       {},
