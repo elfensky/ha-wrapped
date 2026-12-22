@@ -1,8 +1,9 @@
 import { baseOf } from '../src/catalogue.ts'
+import type { Status } from '../src/store.ts'
 import type { Summary } from '../src/stories.ts'
 import type { Period } from '../src/time.ts'
 import type { Api, Recap } from './api.ts'
-import { captionOf, noData, type Caption } from './captions.ts'
+import { captionOf, firstImport, noData, type Caption } from './captions.ts'
 import { dayCount, type Range } from './format.ts'
 import { titleOf } from './samples.ts'
 
@@ -29,6 +30,8 @@ export type Page = {
   problem: string
   /** Grows with each request, so that a late reply to an earlier one can be discarded. */
   turn: number
+  /** Leads to the next look at an import that runs. */
+  timer: ReturnType<typeof setTimeout> | undefined
   /** A summary id. It stays when the new dates have no such story. */
   selected: string
   expanded: boolean
@@ -42,6 +45,8 @@ export type Page = {
   /** The stories of the last deletion, or empty. */
   deleted: string[]
   draw: () => void
+  /** False after another page took the place of this one. */
+  isOpen: () => boolean
   say: (text: string) => void
   /** Goes to another view. */
   go: (view: View) => void
@@ -67,9 +72,20 @@ export const currentOf = (entries: Entry[], selected: string) =>
 export const rangeOf = ({ period, from, to }: Recap): Range | null =>
   to === null ? null : { period, from, to }
 
+/** No import is done yet, also not in part, and one starts soon or runs. */
+const isFirstImport = ({ state, lastImport, failedDates }: Status) =>
+  (state === 'connecting' || state === 'collecting') && !lastImport && !failedDates.length
+
+/** The service will soon have something else to tell, without an action of the owner. */
+export const isWaiting = ({ demo, status }: Recap) =>
+  !demo && (status.state === 'connecting' || isFirstImport(status))
+
 export function tell(recap: Recap, { id, summary }: Entry): Caption {
   const range = rangeOf(recap)
-  if (range) return summary ? captionOf(summary, dayCount(range)) : noData
+  if (range && summary) return captionOf(summary, dayCount(range))
+  // The history of a removed story is not read.
+  if (range)
+    return isFirstImport(recap.status) && recap.ids.includes(baseOf(id)) ? firstImport : noData
   // Tomorrow has a day of this story only when the collection of it runs now.
   return recap.status.state === 'collecting' && recap.ids.includes(baseOf(id))
     ? {

@@ -43,12 +43,15 @@ export const button = (
  */
 export function swap(parent: HTMLElement, ...children: Child[]): void {
   const active = parent.contains(document.activeElement) ? document.activeElement : null
+  const place = active?.getBoundingClientRect()
   parent.replaceChildren(...children.filter((c) => c !== false && c != null))
-  if (!active) return
+  if (!active || !place) return
+  // The focus must not take the page back to a control that the owner scrolled away from.
+  const preventScroll = place.bottom < 0 || place.top > innerHeight
   // An id can hold the name of a room, so it is no safe part of a selector.
   const all = [...parent.querySelectorAll<HTMLElement>('[id]')]
-  if (active.id) all.find((node) => node.id === active.id)?.focus()
+  if (active.id) all.find((node) => node.id === active.id)?.focus({ preventScroll })
   if (parent.contains(document.activeElement)) return
   const near = parent.querySelector<HTMLElement>('h2[tabindex]')
-  ;(near ?? parent.querySelector<HTMLElement>('[tabindex]'))?.focus()
+  ;(near ?? parent.querySelector<HTMLElement>('[tabindex]'))?.focus({ preventScroll })
 }

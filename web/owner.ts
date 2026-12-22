@@ -201,11 +201,22 @@ function statusFacts({ status, zone }: Recap): HTMLElement {
       el(
         'details',
         {},
-        el('summary', {}, `${count(failedDates.length, 'day', 'days')} could not be imported`),
+        el(
+          'summary',
+          { id: 'failed-dates' },
+          `${count(failedDates.length, 'day', 'days')} could not be imported`,
+        ),
         failedDates.map(dateText).join(', '),
       ),
     ],
   )
+}
+
+/** Shows a new status in the present page, so that the focus and an open list stay. */
+export function renewStatus(recap: Recap): void {
+  const shown = document.querySelectorAll('.controls dl > *')
+  for (const [i, node] of [...statusFacts(recap).children].entries())
+    if (shown[i] && shown[i].textContent !== node.textContent) shown[i].replaceWith(node)
 }
 
 /** The status of the collection, and what the owner can do about it. */
@@ -228,7 +239,8 @@ export function controls(p: Page, recap: Recap, entry: Entry | undefined): HTMLE
           {},
           `${count(review.length, 'device needs', 'devices need')} a new choice: ${review.join(', ')}`,
         ),
-        setup && button('Choose in the setup', setup, { class: 'choice', disabled: p.busy }),
+        setup &&
+          button('Choose in the setup', setup, { class: 'choice', id: 'review', disabled: p.busy }),
       ),
     deleted.length > 0 &&
       el(

@@ -139,6 +139,12 @@ export const noData: Caption = {
   text: 'This story has no stored data for these dates.',
 }
 
+/** For a story without a summary, before the first import is done. */
+export const firstImport: Caption = {
+  headline: 'The first import runs…',
+  text: 'HA Wrapped reads the history of Home Assistant. Days appear when it is done.',
+}
+
 /** The headline and the sentence of a story over a number of days. They say only what it proves. */
 export function captionOf(summary: Summary, days: number): Caption {
   const { id, value, unit, exact } = summary
