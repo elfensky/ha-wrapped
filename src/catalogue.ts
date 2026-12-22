@@ -172,6 +172,14 @@ const rules: Record<string, Rule> = {
 export const isKnownUnit = (unit: string | null) =>
   !!unit && Object.values(rules).some((rule) => rule.unit(unit))
 
+const fits = (rule: Rule, { id, kind, unit }: Item) =>
+  rule.unit(unit) &&
+  (kind === rule.kind || (kind === 'other' && rule.domains.includes(id.split('.')[0]!)))
+
+/** The kinds of role that the item can have. Only an item of kind 'other' can have a choice. */
+export const fittingKinds = (item: Item) =>
+  Object.keys(rules).filter((kind) => fits(rules[kind]!, item))
+
 // The browser and the store hold profiles as JSON, so the types prove nothing.
 function validProfile(profile: Partial<Profile> | null | undefined): boolean {
   const { startWatts, idleWatts } = profile ?? {}
@@ -191,25 +199,22 @@ function judge(item: Item) {
     : [Object.keys(rules).find((k) => rules[k]!.kind === item.kind) ?? '', '']
   const rule = rules[kind]
   if (!rule) return null
-  const domain = item.id.split('.')[0]!
-  const fits =
-    rule.unit(item.unit) &&
-    (item.kind === rule.kind || (item.kind === 'other' && rule.domains.includes(domain)))
+  const fit = fits(rule, item)
   // Without a role, there is no earlier choice to ask about.
-  if (!fits && !item.role) return null
+  if (!fit && !item.role) return null
   const confirmed =
-    fits &&
+    fit &&
     !!item.role &&
     (!rule.named || scope.slice(1).trim() !== '') &&
     (kind !== 'plug' || validProfile(item.profile))
-  return { kind, scope, confirmed, question: fits ? rule.question : MISFIT }
+  return { kind, scope, confirmed, question: fit ? rule.question : MISFIT }
 }
 
 /** Whether the item is selected, and has all that its role needs. */
 export const isConfirmed = (item: Item) => judge(item)?.confirmed === true
 
 // The full-width twin of each reserved character looks the same, and keeps two names apart.
-const scopeFrom = (name: string) =>
+export const scopeFrom = (name: string) =>
   name.trim().replace(/[:#@]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0))
 
 function unique(name: string, taken: Set<string>): string {
