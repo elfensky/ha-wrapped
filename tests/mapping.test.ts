@@ -224,6 +224,21 @@ describe('mapping changes', () => {
     expect(db.selection().versions['presence:office']?.version).toBe(1)
   })
 
+  it('follows a rename that the inventory of the wizard applied first', async () => {
+    const { clock, house, db, run } = await office()
+    house.past(desk, { '2026-12-14T07:00': 'on' })
+    await run()
+    await clock.to('2026-12-14T09:00')
+    const renamed = { ...desk, id: 'binary_sensor.renamed' }
+    house.past(renamed, { '2026-12-14T09:00': 'on' })
+    house.inventory = [renamed]
+    db.matchInventory({ mode: 'registry', items: [renamed] })
+    house.set(desk, null)
+    await clock.to('2026-12-14T10:00')
+    const measured = factsOn(db, today)['presence:office']?.validSeconds
+    expect(measured).toBeGreaterThanOrEqual(hours(2) - 300)
+  })
+
   it('never takes a new entity with the old name for the selected one', async () => {
     const { clock, house, db, run } = await collecting(
       '2026-12-14T08:00',

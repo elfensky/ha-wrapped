@@ -1,4 +1,4 @@
-import { needs, split } from '../src/catalogue.ts'
+import { baseOf, needs, split } from '../src/catalogue.ts'
 import type { Summary } from '../src/stories.ts'
 import { amount, capital, round } from './format.ts'
 import { placeOf } from './samples.ts'
@@ -126,9 +126,6 @@ const stories: Record<string, Story> = {
     basis: `Divides the openings ${NIGHT} by those of the whole day. Only complete days count.`,
   },
 }
-
-/** The story id of a summary, also of one with an earlier mapping version. */
-export const baseOf = (id: string) => id.replace(/@\d+$/, '')
 
 const kindOf = (id: string) => split(baseOf(id))[0]
 export const basisOf = (id: string) => stories[kindOf(id)]!.basis

@@ -111,6 +111,9 @@ export const validRole =
 
 export const withoutStream = (role: string) => role.replace(/#.*/, '')
 
+/** The story id of a summary, also of one with an earlier mapping version. */
+export const baseOf = (id: string) => id.replace(/@\d+$/, '')
+
 /** The kind and the ':scope', which can be empty, of a role or a story id. */
 export function split(name: string): [kind: string, scope: string] {
   const base = withoutStream(name)

@@ -1,6 +1,7 @@
+import { baseOf } from '../src/catalogue.ts'
 import type { Summary } from '../src/stories.ts'
 import type { Recap } from './api.ts'
-import { basisOf, comparisonOf, coverageOf, baseOf, highestOf, limitOf } from './captions.ts'
+import { basisOf, comparisonOf, coverageOf, highestOf, limitOf } from './captions.ts'
 import { chart, table } from './chart.ts'
 import { button, el, type Child } from './dom.ts'
 import {

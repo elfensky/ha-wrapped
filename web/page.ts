@@ -1,7 +1,8 @@
+import { baseOf } from '../src/catalogue.ts'
 import type { Summary } from '../src/stories.ts'
 import type { Period } from '../src/time.ts'
 import type { Api, Recap } from './api.ts'
-import { baseOf, captionOf, noData, type Caption } from './captions.ts'
+import { captionOf, noData, type Caption } from './captions.ts'
 import { dayCount, type Range } from './format.ts'
 import { titleOf } from './samples.ts'
 

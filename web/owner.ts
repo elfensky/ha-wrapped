@@ -1,7 +1,7 @@
+import { baseOf } from '../src/catalogue.ts'
 import { needOf } from '../src/selection.ts'
 import type { Status } from '../src/store.ts'
 import type { Recap } from './api.ts'
-import { baseOf } from './captions.ts'
 import { button, el, type Child } from './dom.ts'
 import { dateText, momentText } from './format.ts'
 import { entriesOf, type Entry, type Page } from './page.ts'
