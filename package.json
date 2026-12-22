@@ -2,7 +2,12 @@
   "name": "ha-wrapped",
   "version": "0.1.0",
   "description": "Illustrated weekly, monthly, quarterly, yearly and decade recaps for Home Assistant.",
+  "engines": {
+    "node": ">=26.11"
+  },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "test": "vitest run",
     "lint": "eslint .",
     "format:check": "prettier --check .",
