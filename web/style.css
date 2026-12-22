@@ -9,6 +9,8 @@
   --pop: light-dark(#6534ba, #d4beff);
   --hero: light-dark(#cfc1ff, #41326e);
   --well: light-dark(#f3eaff, #352b50);
+  --bar: light-dark(#9670ab, #907bab);
+  --desk: light-dark(#301538, #130e24);
   --mint: light-dark(#b8ead4, #175048);
   --rose: light-dark(#ffbfd1, #592e4a);
 }
@@ -48,7 +50,8 @@ header b {
 article {
   background: var(--paper);
   border-radius: 18px;
-  overflow: hidden;
+  /* Not 'hidden', which would keep the chart from staying in view beside a long table. */
+  overflow: clip;
 }
 
 h1,
@@ -184,6 +187,34 @@ nav [aria-current='step'] {
 }
 .hero.rose {
   background: var(--rose);
+}
+.hero.room {
+  background: light-dark(#ffbfd1, #4b294f);
+}
+.hero.electricity {
+  background: light-dark(#ffd072, #50341f);
+}
+.hero.air {
+  background: light-dark(#a7ead1, #16433f);
+}
+.hero.appliance {
+  background: light-dark(#c6c2ff, #343460);
+}
+.hero.doorbell {
+  background: light-dark(#ffb495, #49312c);
+}
+.hero.flap {
+  background: light-dark(#e4cbff, #3e315d);
+}
+.hero:not(.story) {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.scene {
+  display: block;
+  width: 100%;
 }
 .body {
   padding: 19px 5% 10px;
@@ -334,6 +365,13 @@ select {
 }
 
 @media (max-width: 530px) {
+  .hero:not(.story) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero:not(.story) .scene {
+    max-width: 240px;
+    margin: auto;
+  }
   nav {
     gap: 5px;
   }

@@ -86,6 +86,7 @@ export function review(w: Wizard): Child[] {
     hero(
       'You have the last word.',
       'Confirm the devices and choose your stories. Skip anything you cannot verify.',
+      'room',
       'rose',
     ),
     el(

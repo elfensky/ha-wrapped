@@ -1,6 +1,16 @@
 type Value = string | number | boolean | null | undefined | ((event: Event) => void)
 export type Child = Node | string | false | null | undefined
 
+function fill<T extends Element>(node: T, props: Record<string, Value>, children: Child[]): T {
+  for (const [name, value] of Object.entries(props)) {
+    if (typeof value === 'function') node.addEventListener(name, value)
+    else if (value === true) node.setAttribute(name, '')
+    else if (value !== false && value != null) node.setAttribute(name, String(value))
+  }
+  node.append(...children.filter((c) => c !== false && c != null))
+  return node
+}
+
 /**
  * Creates an element. A function becomes a listener, and any other property an attribute. A string
  * child becomes a text node, so text of the home or of a model is never read as markup.
@@ -10,15 +20,16 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   props: Record<string, Value> = {},
   ...children: Child[]
 ): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  for (const [name, value] of Object.entries(props)) {
-    if (typeof value === 'function') node.addEventListener(name, value)
-    else if (value === true) node.setAttribute(name, '')
-    else if (value !== false && value != null) node.setAttribute(name, String(value))
-  }
-  node.append(...children.filter((c) => c !== false && c != null))
-  return node
+  return fill(document.createElement(tag), props, children)
 }
+
+/** Creates a part of a drawing, in the same way. */
+export const svg = <K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  props: Record<string, Value> = {},
+  ...children: Child[]
+): SVGElementTagNameMap[K] =>
+  fill(document.createElementNS('http://www.w3.org/2000/svg', tag), props, children)
 
 export const button = (label: string, click: () => void, props: Record<string, Value> = {}) =>
   el('button', { type: 'button', click, ...props }, label)

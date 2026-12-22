@@ -2,6 +2,7 @@ import type { Item } from '../src/ha.ts'
 import { button, el, type Child } from './dom.ts'
 import { alertBox, box, footer, hero, showsOf } from './parts.ts'
 import { sampleOf, samples, titleOf } from './samples.ts'
+import { sceneOf } from './scenes.ts'
 import { nameOf, outcomeOf, selectedItems, type Wizard } from './wizard.ts'
 
 const notice = (...children: Child[]) => el('div', { class: 'box notice' }, ...children)
@@ -76,7 +77,7 @@ export function preview(w: Wizard): Child[] {
     w.say(`${sampleOf(id).headline}. ${sampleOf(id).text}`)
   }
   return [
-    hero(headline, text),
+    hero(headline, text, sceneOf(current), sceneOf(current)),
     el(
       'div',
       { class: 'body' },

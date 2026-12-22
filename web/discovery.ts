@@ -239,7 +239,12 @@ export function discovery(w: Wizard): Child[] {
   const found = matches.filter((m) => m.status !== 'missing')
   const count = `${found.length} possible ${found.length === 1 ? 'story' : 'stories'}.`
   return [
-    hero('What could we learn?', `${count} Built-in rules match your devices, offline.`, 'mint'),
+    hero(
+      'What could we learn?',
+      `${count} Built-in rules match your devices, offline.`,
+      'air',
+      'mint',
+    ),
     el(
       'div',
       { class: 'body' },
