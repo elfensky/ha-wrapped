@@ -25,19 +25,11 @@ export const button = (label: string, click: () => void, props: Record<string, V
 
 /**
  * Replaces the content. The control with the same id keeps the focus, or else the first heading
- * or note that can have it. An input with the same id keeps text that the owner did not submit.
+ * or note that can have it.
  */
 export function swap(parent: HTMLElement, ...children: Child[]): void {
   const active = parent.contains(document.activeElement) ? document.activeElement : null
-  const drafts = [...parent.querySelectorAll('input')].filter(
-    (i) => i.id && i.type !== 'checkbox' && i.value !== i.defaultValue,
-  )
   parent.replaceChildren(...children.filter((c) => c !== false && c != null))
-  const inputs = [...parent.querySelectorAll('input')]
-  for (const { id, value } of drafts) {
-    const input = inputs.find((i) => i.id === id)
-    if (input) input.value = value
-  }
   if (!active) return
   // An id can hold the name of a room, so it is no safe part of a selector.
   const all = [...parent.querySelectorAll<HTMLElement>('[id]')]
