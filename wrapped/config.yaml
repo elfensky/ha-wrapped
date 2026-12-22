@@ -14,7 +14,8 @@ panel_admin: true
 panel_title: HA Wrapped
 panel_icon: mdi:calendar-star
 homeassistant_api: true
-# Supervisor plans to change both defaults to false. The service needs the token and this address.
+# Supervisor plans to change both defaults to false, and to remove both routes later. The service then
+# needs its sockets. Until that change, it needs the token and this address.
 supervisor_api_tcp: true
 homeassistant_api_proxy: true
 # A copy of a database in use can be damaged.

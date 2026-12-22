@@ -32,7 +32,7 @@ const fake = (script, port) => ({
   networks: ['hassio'],
 })
 
-/** Writes the settings that docker/app.py and docker/network.py of Supervisor give to an app. */
+/** Writes the settings of Supervisor that this service depends on, from its docker/app.py and network.py. */
 function configure(version) {
   const services = {
     home: fake('synthetic-home.ts', 8123),
@@ -151,6 +151,12 @@ function tryOldSupervisor() {
   console.log('The app does not start with Supervisor 2026.10.1.')
 }
 
+// This script removes the image at its end, so it may only remove its own.
+assert.notEqual(
+  outcome('image', 'inspect', IMAGE).status,
+  0,
+  `This computer already has ${IMAGE}. Remove it first.`,
+)
 configure('2026.12.4')
 try {
   docker('build', '--tag', IMAGE, '.')

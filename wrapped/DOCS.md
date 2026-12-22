@@ -10,7 +10,7 @@ HA Wrapped shows what happened in your home in a week, a month, a quarter, a yea
 ## Who can open it
 
 - Only administrators of Home Assistant can open the app. Each administrator has full control of it, and can delete all data.
-- The app needs Supervisor 2026.10.2 or later. An earlier version opens an app like this one for every user. So HA Wrapped asks Supervisor for its version at each start. If the version is too old or unknown, the app stops and its log gives the reason.
+- The app needs Supervisor 2026.10.2 or later. An earlier version opens an app like this one for every user. So HA Wrapped asks Supervisor for its version at each start. If the version is too old or unknown, the app stops and its log gives the reason. If the log says that Supervisor did not give its version, start the app again.
 - If you take the administrator rights from a user, that user can keep access for some time. The access ends when the user opens a new session, or when Supervisor restarts. To end it at once, restart Supervisor.
 - The app opens no port on your network, and refuses each connection that does not come from Supervisor.
 - An app that you do not trust can attack the internal network of the apps. Install only apps that you trust.
@@ -32,7 +32,7 @@ The app has no options.
 
 ## Backup
 
-A backup of Home Assistant that includes this app contains its database. The app stops during its backup, because a copy of a database in use can be damaged. Then it starts again. The recap of that day misses this short time.
+A backup of Home Assistant that includes this app contains its database. The app stops during its backup, because a copy of a database in use can be damaged. Then it starts again. The recap of that day misses this short time, and a run of an appliance that is in progress is lost.
 
 The backup contains the names of your devices and rooms. Keep it private.
 
