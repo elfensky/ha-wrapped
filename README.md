@@ -92,7 +92,7 @@ The volume `data` holds one SQLite database with:
 - a summary of each day for each story, such as seconds of presence or kWh, with the measured time and its quality
 - the chosen stories and the start date of each setup
 - the chosen devices: name, room, entity id, registry id, kind, unit and use, and the start and idle power of an appliance on a power plug
-- the entity ids of chosen devices that Home Assistant no longer has
+- which chosen devices Home Assistant no longer has
 - the time zone, and the times of each pause
 - the times of the last check and the last import, and the dates whose import failed
 

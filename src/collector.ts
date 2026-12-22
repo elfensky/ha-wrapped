@@ -179,6 +179,16 @@ function follow(source: Source, db: Store, clock: Clock) {
     for (const track of tracks.values()) track.events = carry(track)
   }
 
+  /** For a handler of the source, which ends the connection after an error, but hides the reason. */
+  const commit = (end: number) => {
+    try {
+      advance(end)
+    } catch (error) {
+      console.warn(`Storing live evidence failed: ${reason(error)}`)
+      throw error
+    }
+  }
+
   const receive = (entity: string, { role, value, at, id }: Observation) => {
     const track = tracks.get(role)
     const key = `${role} ${id}`
@@ -193,18 +203,15 @@ function follow(source: Source, db: Store, clock: Clock) {
     track.events.push({ role, value, at: time, id: track.fresh ? `snapshot@${time}` : id })
     track.fresh = false
     // One millisecond more commits the event itself, so a crash cannot lose it.
-    try {
-      advance(Math.max(now, time + 1))
-    } catch (error) {
-      // The source ends the connection, and does not pass the reason on.
-      console.warn(`Storing live evidence failed: ${reason(error)}`)
-      throw error
-    }
+    commit(Math.max(now, time + 1))
   }
 
   const gone = (entity: string) => {
     // Without a registry id, the entity id is the whole identity, so there is nothing to compare.
     if (ended || !plan.items.some((i) => i.id === entity && i.registryId !== null)) return
+    const now = clock.now()
+    // The update clears the track, and the entity was there until now.
+    if (now - checkpoint <= STALL) commit(now)
     remove(entity)
     update()
     // After an error the entity stays in `removed`, so the next check tries again and reports it.

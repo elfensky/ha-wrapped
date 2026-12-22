@@ -143,7 +143,7 @@ function request(w: Wizard): Child[] {
           el(
             'p',
             { class: 'hint' },
-            'This request was sent. To ask again, review the request again.',
+            'This approval is used. To ask again, review the request again.',
           ),
         ]
       : [

@@ -2,14 +2,7 @@ import { Database } from 'node:sqlite'
 import { needs, split, withoutStream } from './catalogue.ts'
 import type { Inventory, Item } from './ha.ts'
 import type { Fact, Quality } from './measure.ts'
-import {
-  confirm,
-  needOf,
-  restartedScopes,
-  sameEntity,
-  scopeOf,
-  type Confirmed,
-} from './selection.ts'
+import { confirm, needOf, restartedScopes, scopeOf, type Confirmed } from './selection.ts'
 import { localDate, type Window } from './time.ts'
 
 declare module 'node:sqlite' {
@@ -172,13 +165,15 @@ function select(
   ids: string[],
   today: Temporal.PlainDate | null,
 ): Selection {
-  // A manual inventory has no registry ids, but the known one still follows a rename.
-  const known = new Map(old.items.map((i) => [i.id, i.registryId]))
+  const isUnderReview = (i: Confirmed) => old.review.includes(i.role)
+  // A manual inventory has no registry ids, but the known one still follows a rename. The id of a
+  // lost item would make its replacement lost too.
+  const known = new Map(old.items.filter((i) => !isUnderReview(i)).map((i) => [i.id, i.registryId]))
   const chosen = confirm(items)
   for (const item of chosen) item.registryId ??= known.get(item.id) ?? null
   ids.forEach(needOf)
-  const lost = old.items.filter((i) => old.review.includes(i.role))
-  const isLost = (a: Item) => lost.some((b) => a.id === b.id && sameEntity(a, b))
+  const lost = old.items.filter(isUnderReview)
+  const isLost = (a: Item) => lost.some((b) => a.id === b.id && a.registryId === b.registryId)
   return {
     items: chosen,
     ids: [...new Set(ids)],
