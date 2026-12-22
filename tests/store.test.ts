@@ -143,7 +143,7 @@ describe('selection', () => {
 
   it('starts each scope at version 1, without a start date', () => {
     const first = { version: 1, start: '' }
-    expect(versions()).toEqual({ ':office': first, grid: first, ':washer': first })
+    expect(versions()).toEqual({ 'presence:office': first, grid: first, 'cycle:washer': first })
   })
 
   it('changes nothing on an unchanged save', () => {
@@ -158,7 +158,7 @@ describe('selection', () => {
   it('keeps the version for a new label and for a renamed entity', () => {
     const renamed = { ...desk, id: 'binary_sensor.new_desk', label: 'New desk' }
     db.saveSelection([renamed, air, meter, washer], ids)
-    expect(versions()[':office']?.version).toBe(1)
+    expect(versions()['presence:office']?.version).toBe(1)
     expect(db.selection().items[0]).toMatchObject({ id: renamed.id, label: 'New desk' })
   })
 
@@ -178,42 +178,62 @@ describe('selection', () => {
   ])('starts a new version of only that scope for %s', (_name, office) => {
     db.saveSelection([...office, meter, washer], ids)
     expect(versions()).toMatchObject({
-      ':office': { version: 2, start: '2026-12-15' },
+      'presence:office': { version: 2, start: '2026-12-15' },
       grid: { version: 1 },
-      ':washer': { version: 1 },
+      'cycle:washer': { version: 1 },
     })
   })
 
   it('keeps a known registry id when the registry is denied', () => {
     db.saveSelection([{ ...desk, registryId: null }, air, meter, washer], ids)
     expect(db.selection().items[0]?.registryId).toBe(desk.registryId)
-    expect(versions()[':office']?.version).toBe(1)
+    expect(versions()['presence:office']?.version).toBe(1)
   })
 
   it('starts a new version for another profile and for a cycle state instead of a plug', () => {
     const profile = { startWatts: 20, idleWatts: 5 }
     db.saveSelection([desk, air, meter, { ...washer, profile }], ids)
-    expect(versions()[':washer']).toEqual({ version: 2, start: '2026-12-15' })
+    expect(versions()['cycle:washer']).toEqual({ version: 2, start: '2026-12-15' })
     clock.time += 2 * 86_400_000
     const cycle = { ...dryer, role: 'cycle:washer' }
     db.saveSelection([desk, air, meter, { ...washer, profile }, cycle], ids)
-    expect(versions()[':washer']).toEqual({ version: 3, start: '2026-12-17' })
+    expect(versions()['cycle:washer']).toEqual({ version: 3, start: '2026-12-17' })
     db.saveSelection([desk, air, meter, cycle], ids)
-    expect(versions()[':washer']?.version).toBe(3)
+    expect(versions()['cycle:washer']?.version).toBe(3)
   })
 
   it('does not count a second change before midnight as another version', () => {
     const other = { ...desk, id: 'binary_sensor.b', registryId: 'reg-b' }
     db.saveSelection([other, air, meter, washer], ids)
     db.saveSelection(items, ids)
-    expect(versions()[':office']).toEqual({ version: 2, start: '2026-12-15' })
+    expect(versions()['presence:office']).toEqual({ version: 2, start: '2026-12-15' })
   })
 
   it('keeps the version when a role is new to its scope or a story is deselected', () => {
     const motion = sensor('binary_sensor.motion', 'motion:office')
     db.saveSelection([...items, motion, bell], [...ids, 'motionNights:office', 'doorbell'])
     db.saveSelection([...items, motion, bell], ['grid'])
-    expect(Object.values(versions()).map((v) => v.version)).toEqual([1, 1, 1, 1])
+    expect(Object.values(versions()).map((v) => v.version)).toEqual([1, 1, 1, 1, 1])
+  })
+
+  it('keeps the versions apart of kinds that share a name but no fact', () => {
+    const named = (role: string) => sensor(`binary_sensor.${role}`, `${role}:office`)
+    const rest = ['motion', 'doorbell', 'flap', 'cycle'].map(named)
+    db.saveSelection([...items, ...rest], ids)
+    db.saveSelection([air, meter, washer, ...rest], ids)
+    expect(versions()).toEqual({
+      'presence:office': { version: 2, start: '2026-12-15' },
+      ...Object.fromEntries(
+        [
+          'motion:office',
+          'doorbell:office',
+          'flap:office',
+          'cycle:office',
+          'cycle:washer',
+          'grid',
+        ].map((key) => [key, { version: 1, start: '' }]),
+      ),
+    })
   })
 
   it('keeps one version for unscoped roles that share a story', () => {
@@ -293,7 +313,7 @@ describe('owner actions', () => {
     db.deleteStory('flap')
     expect(db.selection().items.map((i) => i.id)).toEqual([air.id])
     expect(db.selection().versions).toEqual({
-      ':office': { version: 1, start: '' },
+      'presence:office': { version: 1, start: '' },
       doorbell: { version: 2, start: '2026-12-15' },
     })
   })

@@ -199,7 +199,7 @@ describe('mapping changes', () => {
     await clock.to('2026-12-14T09:00')
     expect(db.selection()).toMatchObject({
       items: [{ id: renamed.id, label: desk.label }],
-      versions: { ':office': { version: 1 } },
+      versions: { 'presence:office': { version: 1 } },
       review: [],
     })
     expect(factsOn(db, today)['presence:office']?.numerator).toBe(hours(1))
@@ -221,7 +221,7 @@ describe('mapping changes', () => {
     await clock.to('2026-12-14T10:00')
     const measured = factsOn(db, today)['presence:office']?.validSeconds
     expect(measured).toBeGreaterThanOrEqual(hours(2) - 2 * 300)
-    expect(db.selection().versions[':office']?.version).toBe(1)
+    expect(db.selection().versions['presence:office']?.version).toBe(1)
   })
 
   it('never takes a new entity with the old name for the selected one', async () => {
