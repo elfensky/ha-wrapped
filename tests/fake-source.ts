@@ -72,7 +72,11 @@ export class FakeClock implements Clock {
 
 type Value = Observation['value']
 type Change = { at: number; id: string; value: Value }
-type Watcher = { items: Item[]; emit: (o: Observation) => void }
+type Watcher = {
+  items: Item[]
+  emit: (o: Observation) => void
+  gone?: (entity: string) => void
+}
 
 /** A house with a recorder. It keeps the contract that `Source` documents. */
 export class FakeHouse {
@@ -90,6 +94,8 @@ export class FakeHouse {
   opens = 0
   /** A new connection and a ping wait for this. */
   delay: Promise<void> | null = null
+  /** The reply of an inventory waits for this, and fails with it. */
+  look: () => Promise<void> = async () => {}
   /** The snapshot of an entity waits for this. */
   slow: (id: string) => Promise<void> = async () => {}
   requests: { ids: string[]; from: string; to: string }[] = []
@@ -117,7 +123,10 @@ export class FakeHouse {
       info: { name: 'Fictional House', zone: this.zone },
       inventory: async () => {
         await check()
-        return { mode: this.mode, items: this.inventory }
+        const reply = { mode: this.mode, items: this.inventory }
+        await this.look()
+        await check()
+        return reply
       },
       history: async (items, w) => {
         await check()
@@ -130,7 +139,7 @@ export class FakeHouse {
         if (this.failing(w)) throw new Error('Home Assistant refused the history request (500)')
         return items.flatMap((i) => this.record(i, w)).sort((a, b) => a.at - b.at)
       },
-      watch: (items, emit) => this.watch(connection, items, emit),
+      watch: (items, ...listeners) => this.watch(connection, items, ...listeners),
       ping: async () => {
         await this.delay
         await check()
@@ -139,9 +148,14 @@ export class FakeHouse {
     }
   }
 
-  watch(connection: { alive: boolean }, items: Item[], emit: Watcher['emit']) {
+  watch(
+    connection: { alive: boolean },
+    items: Item[],
+    emit: Watcher['emit'],
+    gone?: Watcher['gone'],
+  ) {
     this.watched.push(items.map((i) => i.id))
-    const watcher: Watcher = { items: [], emit }
+    const watcher: Watcher = { items: [], emit, gone }
     let cancelled = false
     this.watchers.add(watcher)
     const snapshot = (item: Item) => {
@@ -173,6 +187,15 @@ export class FakeHouse {
   set({ id }: Item, value: Value, time = this.clock.time) {
     this.log.push({ at: time, id, value })
     this.emit(id, { value, at: time, id: `${id}@${time}` })
+  }
+
+  /** Home Assistant deletes the entity, so another one can take its id. */
+  remove(item: Item) {
+    for (const { items, gone } of [...this.watchers])
+      if (items.some((i) => i.id === item.id)) gone?.(item.id)
+    this.set(item, null)
+    // An event has its own time, because the time is a part of its id.
+    this.clock.time++
   }
 
   emit(id: string, observation: Omit<Observation, 'role'>) {

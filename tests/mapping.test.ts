@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { start } from '../src/collector.ts'
-import { openStore } from '../src/store.ts'
+import type { Item } from '../src/ha.ts'
+import { openStore, type Store } from '../src/store.ts'
 import { FakeHome, iso, open, settle, state } from './fake-home.ts'
 import {
   bell,
@@ -148,11 +149,12 @@ describe('mapping changes', () => {
     home.silent.add('get_states')
     db.saveSelection([front, hall], ['doorbell', 'motionNights:hall'])
     await settle()
-    expect(home.sent.at(-1)?.type).toBe('get_states')
+    // The import after the save also asks for the states, later.
+    const watched = home.sent.findLastIndex((m) => m.type === 'subscribe_events')
+    const { id } = home.sent.slice(watched).find((m) => m.type === 'get_states')!
     expect(home.sent.filter((m) => m.type === 'ping').length).toBeGreaterThan(1)
     const press = state(front.id, iso('08:30:00'), '08:30:00')
     home.change(press)
-    const { id } = home.sent.at(-1)!
     // The snapshot contains this press. The next one is newer, so both watches deliver it.
     home.change(state(front.id, iso('08:30:01'), '08:30:01'))
     home.push({ id, type: 'result', success: true, result: [press, state(hall.id, 'off')] })
@@ -278,6 +280,109 @@ describe('mapping changes', () => {
     house.inventory = [{ ...desk, registryId: null }]
     await run()
     expect(db.status().review).toEqual([])
+  })
+})
+
+describe('a removed entity', () => {
+  const stranger = { ...desk, registryId: 'reg-stranger' }
+  const measured = (db: Store) => factsOn(db, today)['presence:office']?.validSeconds
+  const refuse = async () => {
+    throw new Error('Home Assistant refused get_states')
+  }
+
+  /** One hour of evidence, until Home Assistant deletes the desk. */
+  async function hour(...more: Item[]) {
+    const ids = ['presence:office', ...more.map((i) => `cycles:${i.role!.split(':')[1]}`)]
+    const setup = await collecting('2026-12-14T08:00', [desk, ...more], ids)
+    setup.house.past(desk, { '2026-12-14T07:00': 'on' })
+    for (const item of more) setup.house.past(item, { '2026-12-14T07:00': 'idle' })
+    await setup.run()
+    await setup.clock.to('2026-12-14T09:00')
+    return setup
+  }
+
+  it('gives nothing to a new entity that takes its id at once', async () => {
+    const { clock, house, db } = await hour()
+    house.inventory = [stranger]
+    house.remove(desk)
+    house.set(desk, 'on')
+    await settle()
+    house.set(desk, 'off')
+    await clock.to('2026-12-14T10:00')
+    expect(measured(db)).toBe(hours(1))
+    expect(db.status().review).toEqual([desk.id])
+  })
+
+  it('stays closed while the inventory fails, also after an owner action', async () => {
+    const { clock, house, db } = await hour()
+    house.inventory = [stranger]
+    house.look = refuse
+    house.remove(desk)
+    house.set(desk, 'on')
+    await clock.to('2026-12-14T09:20')
+    db.saveSelection([{ ...desk, label: 'Desk' }], ['presence:office'])
+    house.set(desk, 'off')
+    await clock.to('2026-12-14T09:40')
+    expect(measured(db)).toBe(hours(1))
+    house.look = async () => {}
+    await clock.to('2026-12-14T10:00')
+    expect(measured(db)).toBe(hours(1))
+    expect(db.status().review).toEqual([desk.id])
+  })
+
+  it('does not trust an inventory that is older than the removal', async () => {
+    const { clock, house, db } = await hour()
+    const reply = Promise.withResolvers<void>()
+    house.look = () => reply.promise
+    house.remove(desk)
+    house.set(desk, 'on')
+    await settle()
+    // The first request still finds the desk, and the second one the stranger.
+    house.inventory = [stranger]
+    house.remove(desk)
+    house.set(desk, 'on')
+    house.look = async () => {}
+    reply.resolve()
+    await clock.to('2026-12-14T10:00')
+    expect(measured(db)).toBe(hours(1))
+    expect(db.status().review).toEqual([desk.id])
+  })
+
+  it('continues when it comes back, and disturbs no run of another device', async () => {
+    const { clock, house, db } = await hour(dryer)
+    house.set(dryer, 'running')
+    const reply = Promise.withResolvers<void>()
+    house.look = () => reply.promise
+    house.remove(desk)
+    house.set(desk, 'on')
+    reply.resolve()
+    await settle()
+    await clock.to('2026-12-14T10:00')
+    house.set(dryer, 'idle')
+    await clock.to('2026-12-14T11:00')
+    expect(factsOn(db, today)).toMatchObject({
+      'presence:office': { numerator: hours(3), validSeconds: hours(3) },
+      'cycles:dryer': { numerator: 1, validSeconds: hours(3) },
+    })
+    expect([house.opens, house.watchers.size]).toEqual([1, 1])
+    expect(db.status().review).toEqual([])
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('continues without a registry id, which nothing can compare', async () => {
+    const plain = { ...desk, registryId: null }
+    const { clock, house, db, run } = await collecting(
+      '2026-12-14T08:00',
+      [plain],
+      ['presence:office'],
+    )
+    house.past(plain, { '2026-12-14T07:00': 'on' })
+    await run()
+    await clock.to('2026-12-14T09:00')
+    house.remove(plain)
+    house.set(plain, 'on')
+    await clock.to('2026-12-14T10:00')
+    expect(measured(db)).toBe(hours(2))
   })
 })
 

@@ -278,6 +278,27 @@ describe('watch', () => {
     expect(seen[1]).toMatchObject({ value: null, at: ms('09:30:00') })
   })
 
+  it('names a removed entity at once, before a new one with its id has a state', async () => {
+    const home = new FakeHome()
+    const told: unknown[] = []
+    const source = await open(home)
+    home.replies.get_states = () => {
+      home.change(null, motion.id, '08:10:00')
+      home.change(state(motion.id, 'on', '08:20:00'))
+      return [state(motion.id, 'on', '08:20:00')]
+    }
+    source.watch(
+      [motion, bell],
+      (e) => told.push(e.value),
+      (id) => told.push(id),
+    )
+    await settle()
+    // The bell is absent from the snapshot, so an event about it can be lost.
+    expect(told).toEqual([motion.id, 'on', bell.id, null])
+    home.change(null, motion.id, '09:30:00')
+    expect(told.slice(4)).toEqual([motion.id, null])
+  })
+
   it('counts presses, but not the first state after the doorbell was unavailable', async () => {
     const home = new FakeHome()
     home.states = [state(bell.id, iso('07:00:00'), '07:00:00')]

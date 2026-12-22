@@ -9,6 +9,7 @@ import {
   dryer,
   factsOn,
   HOUR,
+  type FakeHouse,
   meter,
   sensor,
   washer,
@@ -349,6 +350,97 @@ describe('grid', () => {
     expect(db.status().earliest).toBe('2024-06-01')
     for (const date of ['2024-06-02', '2025-07-01', '2026-12-13'])
       expect(factsOn(db, date).grid).toMatchObject({ numerator: 12, mappingVersion: 1 })
+  })
+
+  describe('after a change in Home Assistant while connected', () => {
+    const main = { ...meter, id: 'sensor.main' }
+    const other = { ...meter, registryId: 'reg-other' }
+    const asked = (house: FakeHouse) => new Set(house.requests.flatMap((r) => r.ids))
+
+    async function connected() {
+      const setup = await collecting('2026-12-14T12:00', [meter, desk], ['grid', 'presence:office'])
+      setup.house.use(meter, '2026-12-10T00:00', '2026-12-14T12:00', 1)
+      setup.house.past(desk, { '2026-12-10T00:00': 'on' })
+      await setup.run()
+      await setup.clock.to('2026-12-14T20:00')
+      setup.house.requests = []
+      return setup
+    }
+
+    it('follows a renamed meter, and never reads another one under the old id', async () => {
+      const { clock, house, db } = await connected()
+      house.inventory = [main, other, desk]
+      house.use(main, '2026-12-10T00:00', '2026-12-16T00:00', 2)
+      house.use(meter, '2026-12-14T12:00', '2026-12-16T00:00', 9)
+      await clock.to('2026-12-15T04:00')
+      expect(factsOn(db, '2026-12-14').grid?.numerator).toBe(48)
+      expect(asked(house)).toContain(main.id)
+      expect(asked(house)).not.toContain(meter.id)
+      expect(db.selection().items[0]?.id).toBe(main.id)
+    })
+
+    it('reads no meter when only the old id is left', async () => {
+      const { clock, house, db } = await connected()
+      house.inventory = [other, desk]
+      house.use(meter, '2026-12-14T12:00', '2026-12-16T00:00', 9)
+      await clock.to('2026-12-15T04:00')
+      expect(asked(house)).not.toContain(meter.id)
+      expect(factsOn(db, '2026-12-13').grid?.numerator).toBe(24)
+      expect(db.status().review).toEqual([meter.id])
+    })
+
+    it('takes a change of another device into the live evidence too', async () => {
+      const { clock, house, db } = await connected()
+      const renamed = { ...desk, id: 'binary_sensor.renamed' }
+      house.inventory = [meter, renamed]
+      house.past(renamed, { '2026-12-14T21:00': 'on' })
+      await clock.to('2026-12-15T04:00')
+      expect(house.watched.at(-1)).toEqual([renamed.id])
+      expect(presence(db, '2026-12-14')?.validSeconds).toBe(hours(12))
+    })
+
+    it('imports nothing without an inventory, reports it once, and tries again', async () => {
+      const { clock, house, db } = await connected()
+      house.inventory = [main, other, desk]
+      house.use(main, '2026-12-10T00:00', '2026-12-16T00:00', 2)
+      house.look = async () => {
+        throw new Error('Home Assistant refused get_states')
+      }
+      await clock.to('2026-12-15T05:00')
+      expect(house.requests).toEqual([])
+      expect(console.warn).toHaveBeenCalledTimes(1)
+      house.look = async () => {}
+      await clock.to('2026-12-15T05:01')
+      expect(factsOn(db, '2026-12-14').grid?.numerator).toBe(48)
+    })
+
+    it('starts again when a device changes during the import', async () => {
+      const { clock, house, db } = await connected()
+      house.use(main, '2026-12-10T00:00', '2026-12-16T00:00', 2)
+      house.failing = () => {
+        house.failing = () => false
+        db.matchInventory({ mode: 'registry', items: [main, other, desk] })
+        house.inventory = [main, other, desk]
+        return false
+      }
+      await clock.to('2026-12-15T04:00')
+      expect(factsOn(db, '2026-12-14').grid?.numerator).toBe(48)
+    })
+
+    it('leaves the import to the next check when the owner acts during the inventory', async () => {
+      const { clock, house, db } = await connected()
+      const reply = Promise.withResolvers<void>()
+      house.look = () => reply.promise
+      await clock.to('2026-12-15T03:15')
+      db.pause()
+      reply.resolve()
+      await settle()
+      expect(house.requests).toEqual([])
+      house.look = async () => {}
+      db.resume()
+      await clock.to('2026-12-15T03:17')
+      expect(house.requests.length).toBeGreaterThan(0)
+    })
   })
 
   it('completes yesterday when its last hour arrives', async () => {
