@@ -371,6 +371,12 @@ describe('suggest', () => {
     expect(signal.aborted).toBe(true)
   })
 
+  it('ends the request after a refusal, whose body nobody reads', async () => {
+    answering(new ReadableStream({}), 500)
+    expect(await approve(original)).toBe(original.matches)
+    expect(vi.mocked(send).mock.calls[0]![2].aborted).toBe(true)
+  })
+
   it('leaves no timer and no log behind', async () => {
     vi.useFakeTimers()
     const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>

@@ -138,10 +138,8 @@ export async function suggest(
   if (!isDeepStrictEqual(request, approved)) return matches
   const aborter = new AbortController()
   const late = Promise.withResolvers<never>()
-  const timer = setTimeout(() => {
-    aborter.abort()
-    late.reject(new Error('The AI Task did not answer in time'))
-  }, PATIENCE)
+  const timeout = () => late.reject(new Error('The AI Task did not answer in time'))
+  const timer = setTimeout(timeout, PATIENCE)
   try {
     const raw = await Promise.race([send(provider, instructions, aborter.signal), late.promise])
     const suggestions = validate(raw, matches)
@@ -150,5 +148,7 @@ export async function suggest(
     return matches
   } finally {
     clearTimeout(timer)
+    // An unread reply would keep its connection open.
+    aborter.abort()
   }
 }
