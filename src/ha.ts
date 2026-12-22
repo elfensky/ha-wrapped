@@ -297,17 +297,22 @@ function infoFrom(config: unknown): Source['info'] {
   throw new Error('Home Assistant sent an unusable configuration')
 }
 
+/** The address of a Home Assistant without a final slash. Throws when it is not an HTTP address. */
+export function baseOf(url: string): string {
+  const address = URL.parse(url)
+  if (!address || !/^https?:$/.test(address.protocol)) {
+    throw new Error('The Home Assistant address must start with http:// or https://')
+  }
+  return address.origin + address.pathname.replace(/\/+$/, '')
+}
+
 /** Logs in to Home Assistant. No error of the source contains the token. */
 export async function connect(
   url: string,
   token: string,
   transport: Transport = globalThis,
 ): Promise<Source> {
-  const address = URL.parse(url)
-  if (!address || !/^https?:$/.test(address.protocol)) {
-    throw new Error('The Home Assistant address must start with http:// or https://')
-  }
-  const base = address.origin + address.pathname.replace(/\/+$/, '')
+  const base = baseOf(url)
   const get = async (path: string): Promise<unknown> => {
     const request = {
       headers: { Authorization: `Bearer ${token}` },
