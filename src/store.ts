@@ -227,8 +227,7 @@ function match(old: Selection, { mode, items }: Inventory): Selection {
       byRegistry ? i.registryId === item.registryId : i.id === item.id,
     )
     if (found) return { ...item, id: found.id }
-    // A registry inventory leaves out the kind 'other', so there it proves nothing.
-    if (!registry || item.kind !== 'other') review.push(item.id)
+    review.push(item.id)
     return item
   })
   return { ...old, items: current, review }
