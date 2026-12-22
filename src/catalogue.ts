@@ -274,7 +274,7 @@ function matchScope(id: string, need: Need, own: Candidate[], all: Candidate[]):
   // Without a room, any other device of the home can still turn out to be in the same one.
   const near = scope ? own : all
   if (need.together && !need.roles.every((role) => near.some((c) => c.kind === role))) return null
-  // A cycle state beats a plug profile, as in the store.
+  // A cycle state beats a plug profile, as in `confirm` of selection.ts.
   const cycles = own.filter((c) => c.kind === 'cycle')
   const sources = story === 'cycles' && cycles.length ? cycles : own
   // A device without a role does not hold up one that has it.
