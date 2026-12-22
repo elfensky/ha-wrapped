@@ -215,13 +215,16 @@ describe('before the first completed day', () => {
     expect(page()).not.toMatch(/Collecting|tomorrow/)
   })
 
-  it.each(['offline', 'idle'] as const)('does not say Collecting while %s', async (state) => {
-    home.today = '2026-12-21'
-    home.status.state = state
-    await openOffice()
-    expect(headline()).toBe('No completed day yet')
-    expect(page()).not.toContain('tomorrow')
-  })
+  it.each(['connecting', 'offline', 'idle'] as const)(
+    'does not say Collecting while %s',
+    async (state) => {
+      home.today = '2026-12-21'
+      home.status.state = state
+      await openOffice()
+      expect(headline()).toBe('No completed day yet')
+      expect(page()).not.toContain('tomorrow')
+    },
+  )
 
   it('does not say Collecting for a removed story', async () => {
     await openOffice()

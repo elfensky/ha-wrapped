@@ -302,7 +302,7 @@ export async function start(
   const end = () => {
     session?.end()
     session = null
-    db.connected = false
+    db.connected = null
   }
   const fail = (error: unknown) => {
     end()
@@ -311,6 +311,7 @@ export async function start(
     } catch {
       // The store itself fails, which needs a report.
     }
+    db.connected = false
     failed(error)
   }
 

@@ -46,6 +46,7 @@ describe('the status', () => {
   }
 
   it.each<[Status['state'], RegExp]>([
+    ['connecting', /StateConnecting to Home Assistant…/],
     ['collecting', /Collecting/],
     ['paused', /Paused/],
     ['offline', /Offline.+does not answer/],
@@ -103,7 +104,7 @@ describe('a pause', () => {
     await open(usual)
     for (const [name, words] of [
       ['Pause collection', /StatePaused/],
-      ['Resume collection', /StateCollecting/],
+      ['Resume collection', /StateConnecting to Home Assistant…/],
     ] as const) {
       api.recap.mockRejectedValueOnce(new Error('No answer'))
       await press(name)

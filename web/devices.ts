@@ -6,6 +6,7 @@ import { edited, measureOf, missingItems, roleFor, selectedItems, type Wizard } 
 
 const states: Record<Status['state'], string> = {
   idle: 'Connected · Collects nothing yet',
+  connecting: 'Connecting to Home Assistant…',
   collecting: 'Connected · Collects data',
   paused: 'Collection is paused',
   offline: 'Home Assistant does not answer now',

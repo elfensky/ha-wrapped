@@ -436,7 +436,10 @@ describe('life', () => {
     vi.mocked(connect).mockReturnValue(promise)
     await boot('standalone', { database: file })
     await vi.waitFor(() => expect(connect).toHaveBeenCalledWith('http://ha.example:8123', SECRET))
-    expect((await week()).stories).toMatchObject([{ id: 'doorbell', value: 1 }])
+    expect(await week()).toMatchObject({
+      status: { state: 'connecting' },
+      stories: [{ id: 'doorbell', value: 1 }],
+    })
     reject(new Error('offline'))
     await settle()
     expect(await week()).toMatchObject({
@@ -463,7 +466,7 @@ describe('life', () => {
       close()
     }
     await stop()
-    expect(seen).toEqual([{ listening: false, connected: false, watchers: 0 }])
+    expect(seen).toEqual([{ listening: false, connected: null, watchers: 0 }])
     expect(house.connections).toEqual([{ alive: false }])
     // An open file cannot be removed on every system.
     rmSync(file)

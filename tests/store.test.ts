@@ -381,7 +381,7 @@ describe('owner actions', () => {
     const second = openStore(path, clock.now)
     expect(second.status().state).toBe('paused')
     second.resume()
-    expect(second.status().state).toBe('offline')
+    expect(second.status().state).toBe('connecting')
     expect(second.selection().items).toHaveLength(1)
     second.close()
   })
