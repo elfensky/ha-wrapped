@@ -18,9 +18,11 @@ const STORY = 'presence:Office'
 
 /** The text of a reply that must succeed. */
 async function send(base: string, path: string, body?: unknown): Promise<string> {
+  // Behind ingress the address has a path, and an origin never has one.
+  const { origin } = new URL(base)
   const response = await fetch(base + path, {
     // A kept connection would belong to a service that this test stopped since.
-    headers: { Connection: 'close', Origin: base, 'Content-Type': 'application/json' },
+    headers: { Connection: 'close', Origin: origin, 'Content-Type': 'application/json' },
     ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
   })
   const text = await response.text()

@@ -1,8 +1,11 @@
-import { rmSync, writeFileSync } from 'node:fs'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { configFrom, run } from '../src/main.ts'
+import { stopServer } from '../src/server.ts'
 import { folder, SECRET } from './fake-service.ts'
+import { startSupervisor } from './fake-supervisor.ts'
+import { TOKEN } from './synthetic-home.ts'
 
 const secret = join(folder, 'token')
 const standalone = { MODE: 'standalone', HA_URL: 'http://ha.example:8123', HA_TOKEN_FILE: secret }
@@ -108,14 +111,19 @@ describe('the process', () => {
     process.exitCode = undefined
   })
 
-  it('stops once on a signal', async () => {
-    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+  /** Removes the listeners of the test when it ends. */
+  function forgetSignals() {
     const before = ['SIGTERM', 'SIGINT'].map((name) => process.listeners(name))
     onTestFinished(() => {
       for (const [i, name] of ['SIGTERM', 'SIGINT'].entries())
         for (const own of process.listeners(name))
           if (!before[i]!.includes(own)) process.removeListener(name, own)
     })
+  }
+
+  it('stops once on a signal', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+    forgetSignals()
     const server = await run({ PORT: '0', ASSETS: folder })
     const close = vi.spyOn(server!, 'close')
     process.emit('SIGTERM')
@@ -135,5 +143,31 @@ describe('the process', () => {
     rmSync(secret)
     await run({ ...standalone, ASSETS: folder })
     expect(lines[1]).toMatch(/^HA_TOKEN_FILE/)
+  })
+
+  describe('as an app', () => {
+    const database = join(folder, 'entry.db')
+    const app = { ...ingress, SUPERVISOR_TOKEN: TOKEN, PORT: '0', ASSETS: folder }
+    async function supervisorOf(version: string) {
+      const { base, stop } = await startSupervisor(0, { version, home: '', app: '' }, '127.0.0.1')
+      onTestFinished(stop)
+      return base
+    }
+
+    it('starts with a Supervisor that admits only administrators', async () => {
+      forgetSignals()
+      const env = { ...app, DATABASE_FILE: ':memory:' }
+      const server = await run(env, await supervisorOf('2026.10.2'))
+      expect(server?.listening).toBe(true)
+      await stopServer(server!)
+    })
+
+    it('ends before it opens anything when Supervisor is too old', async () => {
+      const env = { ...app, DATABASE_FILE: database }
+      expect(await run(env, await supervisorOf('2026.10.1'))).toBeNull()
+      expect(process.exitCode).toBe(1)
+      expect(lines).toEqual([expect.stringMatching(/^HA Wrapped needs .*2026\.10\.2/)])
+      expect(existsSync(database)).toBe(false)
+    })
   })
 })

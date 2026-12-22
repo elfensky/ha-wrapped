@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { boot, own, portOf } from './fake-service.ts'
 import { connectHome, readDemo, readHome, resetHome } from './journey.ts'
 import { healthOf, startHome, TOKEN } from './synthetic-home.ts'
 
@@ -218,11 +219,10 @@ describe('the bundle', () => {
   })
 
   it('counts as healthy behind ingress, where a local request is refused', async () => {
-    const database = join(folder, 'ingress.db')
-    const env = { MODE: 'ingress', SUPERVISOR_TOKEN: TOKEN, DATABASE_FILE: database }
-    const { port, base } = await serve(env)
-    expect((await fetch(base)).status).toBe(403)
-    expect(await health(port)).toBe(0)
+    // Not the bundle, because that starts in this mode only with a Supervisor.
+    await boot('ingress')
+    expect((await fetch(own())).status).toBe(403)
+    expect(await health(String(portOf()))).toBe(0)
   })
 
   it('can wait for the synthetic home, which refuses a request without the token', async () => {

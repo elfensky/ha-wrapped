@@ -1,0 +1,23 @@
+name: HA Wrapped
+version: 0.1.0
+slug: ha_wrapped
+description: Illustrated weekly, monthly, quarterly, yearly and decade recaps of your home
+url: https://github.com/elfensky/ha-wrapped
+arch: [amd64, aarch64]
+stage: experimental
+startup: application
+ingress: true
+ingress_port: 8080
+# The service has no accounts. This key keeps other users out, but only since Supervisor 2026.10.2.
+# So the service does not start with an earlier one.
+panel_admin: true
+panel_title: HA Wrapped
+panel_icon: mdi:calendar-star
+homeassistant_api: true
+# Supervisor plans to change both defaults to false. The service needs the token and this address.
+supervisor_api_tcp: true
+homeassistant_api_proxy: true
+# A copy of a database in use can be damaged.
+backup: cold
+environment:
+  MODE: ingress
