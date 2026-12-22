@@ -74,6 +74,13 @@ function converse(socket: Duplex) {
   socket.write(frame({ type: 'auth_required' }))
 }
 
+/** A health check in the container. Any answer counts, because a request without the token gets a 401. */
+export const healthOf = (port: number) => [
+  'node',
+  '-e',
+  `fetch('http://127.0.0.1:${port}').then(() => process.exit(0), () => process.exit(1))`,
+]
+
 export async function startHome(port: number, host?: string) {
   const sockets = new Set<Duplex>()
   const server = createServer(({ url = '', headers }, response) => {
