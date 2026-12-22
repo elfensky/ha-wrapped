@@ -9,7 +9,8 @@ RUN npm ci --ignore-scripts
 COPY scripts/build.mjs scripts/
 COPY src src
 COPY web web
-RUN npm run build
+# The copied files keep their rights, and a clone can forbid other users to read them.
+RUN npm run build && chmod -R a+rX dist
 
 FROM base
 WORKDIR /app
