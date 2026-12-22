@@ -64,11 +64,18 @@ export const binSpan = ({ period }: Pick<Range, 'period'>) => parts[period]
 
 const spanLength = { day: 10, month: 7, year: 4 }
 /** Whether the last bin still runs. A day never does, because the last one is complete. */
-export function isCurrent(range: Range, today: string): boolean {
+function isCurrent(range: Range, today: string): boolean {
   const length = spanLength[binSpan(range)]
   return range.to.slice(0, length) === today.slice(0, length)
 }
 
 /** The name of a bin outside of a narrow axis: '14 Dec' for the 14th day of a month. */
-export const binName = ({ period, from }: Range, label: string) =>
+const binName = ({ period, from }: Range, label: string) =>
   period === 'month' ? `${label} ${dateText(from).split(' ')[1]}` : label
+
+/** The names of the bins. The last one can hold the days of a month or a year that still runs. */
+export const binNames = (bins: { label: string }[], range: Range, today: string) =>
+  bins.map(({ label }, i) => {
+    const runs = i === bins.length - 1 && isCurrent(range, today)
+    return `${binName(range, label)}${runs ? ' so far' : ''}`
+  })

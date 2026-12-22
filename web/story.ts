@@ -4,16 +4,7 @@ import type { Recap } from './api.ts'
 import { basisOf, comparisonOf, coverageOf, highestOf, limitOf } from './captions.ts'
 import { chart, table } from './chart.ts'
 import { button, el, type Child } from './dom.ts'
-import {
-  amount,
-  binName,
-  binSpan,
-  dateText,
-  isCurrent,
-  momentText,
-  rangeText,
-  type Range,
-} from './format.ts'
+import { amount, binNames, binSpan, dateText, momentText, rangeText, type Range } from './format.ts'
 import { rangeOf, tell, type Entry, type Page } from './page.ts'
 import { scene, sceneOf } from './scenes.ts'
 
@@ -33,8 +24,7 @@ function numbers(p: Page, summary: Summary, range: Range, recap: Recap): HTMLEle
   const { id, bins, unit, source, lastImport } = summary
   const top = highestOf(summary)
   const best = bins[top]
-  // The last bin can hold the days of a month or a year that still runs.
-  const runs = top === bins.length - 1 && isCurrent(range, recap.today)
+  const { today } = recap
   const remember = (index: number) => {
     p.bin = index
   }
@@ -42,11 +32,16 @@ function numbers(p: Page, summary: Summary, range: Range, recap: Recap): HTMLEle
     'div',
     { class: 'body', id: 'numbers' },
     el('h2', {}, 'The numbers'),
-    el('div', { class: 'numbers' }, chart(summary, range, p.bin, remember), table(summary, range)),
+    el(
+      'div',
+      { class: 'numbers' },
+      chart(summary, range, today, p.bin, remember),
+      table(summary, range, today),
+    ),
     facts(
       !!best && [
         `Highest ${binSpan(range)} with full data`,
-        `${binName(range, best.label)}${runs ? ' so far' : ''}, ${amount(best.value!, unit)}`,
+        `${binNames(bins, range, today)[top]}, ${amount(best.value!, unit)}`,
       ],
       ['Calculation', basisOf(id)],
       ['Limits', limitOf(id)],
