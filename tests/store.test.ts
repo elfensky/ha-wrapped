@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Database } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Fact } from '../src/measure.ts'
-import { openStore, type Store } from '../src/store.ts'
+import { openStore, planOf, type Store } from '../src/store.ts'
 import {
   bell,
   dayOf,
@@ -183,6 +183,54 @@ describe('selection', () => {
       grid: { version: 1 },
       'cycle:washer': { version: 1 },
     })
+  })
+
+  describe('with a lost sensor and its replacement under one entity id', () => {
+    const next = { ...desk, registryId: 'reg-next', role: 'presence:office#next' }
+    const readable = () =>
+      planOf(db.selection())
+        .readable.filter((i) => i.id === desk.id)
+        .map((i) => i.registryId)
+    beforeEach(() => {
+      db.saveSelection([desk, next, air, meter, washer], ids)
+      db.matchInventory({ mode: 'registry', items: [next, air, meter, washer] })
+    })
+
+    it('reads the replacement, and asks only about the lost one', () => {
+      expect(readable()).toEqual(['reg-next'])
+      expect(db.status().review).toEqual([desk.id])
+    })
+
+    it('keeps it so after a save and after the deletion of another story', () => {
+      db.saveSelection([{ ...desk, label: 'Desk' }, next, air, meter, washer], ids)
+      expect(readable()).toEqual(['reg-next'])
+      db.deleteStories(['grid'])
+      expect(readable()).toEqual(['reg-next'])
+      expect(db.status().review).toEqual([desk.id])
+    })
+
+    it('asks no more after the lost one is deselected', () => {
+      db.saveSelection([next, air, meter, washer], ids)
+      expect(readable()).toEqual(['reg-next'])
+      expect(db.status().review).toEqual([])
+    })
+  })
+
+  it('opens a selection that an earlier version stored with the entity ids of lost items', () => {
+    const path = join(folder, 'f.db')
+    openStore(path).close()
+    const file = new Database(path)
+    const review = [desk.id]
+    file
+      .prepare("INSERT INTO state VALUES ('selection', ?)")
+      .run(JSON.stringify({ ...db.selection(), review }))
+    file.close()
+    const own = openStore(path, clock.now)
+    expect(own.status().review).toEqual([desk.id])
+    expect(planOf(own.selection()).readable.map((i) => i.id)).not.toContain(desk.id)
+    own.matchInventory({ mode: 'registry', items: [desk, air, meter, washer] })
+    expect(own.status().review).toEqual([])
+    own.close()
   })
 
   it('keeps a known registry id when the registry is denied', () => {

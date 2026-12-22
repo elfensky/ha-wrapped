@@ -26,7 +26,7 @@ export type Selection = {
   ids: string[]
   /** By `scopeOf` a role. */
   versions: Record<string, Version>
-  /** Entity ids of items that Home Assistant no longer has. */
+  /** Roles of items that Home Assistant no longer has. Another item can have the same entity id. */
   review: string[]
 }
 
@@ -121,7 +121,7 @@ function prune(old: Selection, stored: string[]): Selection {
     ...old,
     items,
     versions: Object.fromEntries(Object.entries(old.versions).filter(([scope]) => used.has(scope))),
-    review: old.review.filter((id) => items.some((i) => i.id === id)),
+    review: old.review.filter((role) => items.some((i) => i.role === role)),
   }
 }
 
@@ -132,7 +132,7 @@ export function planOf({ items, ids, versions, review }: Selection): Plan {
   return {
     items: needed,
     // Without a registry id, the entity id is the whole identity, so it can return later.
-    readable: needed.filter((i) => i.registryId === null || !review.includes(i.id)),
+    readable: needed.filter((i) => i.registryId === null || !review.includes(i.role)),
     metrics: new Set(all.flatMap((n) => n.facts)),
     versions,
   }
@@ -175,12 +175,13 @@ function select(
   const chosen = confirm(items)
   for (const item of chosen) item.registryId ??= known.get(item.id) ?? null
   ids.forEach(needOf)
-  const kept = chosen.filter((a) => old.items.some((b) => a.id === b.id && sameEntity(a, b)))
+  const lost = old.items.filter((i) => old.review.includes(i.role))
+  const isLost = (a: Item) => lost.some((b) => a.id === b.id && sameEntity(a, b))
   return {
     items: chosen,
     ids: [...new Set(ids)],
     versions: revise(old, chosen, today),
-    review: old.review.filter((id) => kept.some((i) => i.id === id)),
+    review: chosen.filter(isLost).map((i) => i.role),
   }
 }
 
@@ -195,7 +196,7 @@ function match(old: Selection, inventory: Inventory): Selection {
   const current = old.items.map((item) => {
     const found = entityOf(item, inventory)
     if (found) return { ...item, id: found.id }
-    review.push(item.id)
+    review.push(item.role)
     return item
   })
   return { ...old, items: current, review }
@@ -332,7 +333,12 @@ function pauseLog({ get, set }: ReturnType<typeof stateTable>, now: () => number
 /** The selection, and its changes. Each returns whether it changed anything. */
 function selectionTable({ get, set }: ReturnType<typeof stateTable>, now: () => number) {
   const none: Selection = { items: [], ids: [], versions: {}, review: [] }
-  const selection = () => get('selection', none)
+  const selection = (): Selection => {
+    const stored = get('selection', none)
+    // An earlier version stored entity ids. The next inventory replaces this list.
+    const isLost = (i: Confirmed) => stored.review.some((name) => name === i.role || name === i.id)
+    return { ...stored, review: stored.items.filter(isLost).map((i) => i.role) }
+  }
   const zone = () => get<string | null>('zone', null)
   const replace = (next: Selection) => {
     if (JSON.stringify(next) === JSON.stringify(selection())) return false
@@ -429,13 +435,14 @@ export function openStore(path: string, now: () => number = Date.now): Store {
       const last = imported()
       const { connected } = store
       const running = connected === null ? 'connecting' : connected ? 'collecting' : 'offline'
+      const { items, review } = selection()
       return {
         state: paused() ? 'paused' : active() ? running : 'idle',
         lastCheck: iso(store.checkpoint()),
         lastImport: iso(last.at),
         earliest: facts.earliest(),
         failedDates: last.failed,
-        review: selection().review,
+        review: items.filter((i) => review.includes(i.role)).map((i) => i.id),
       }
     },
     onChange: (listener) => {
