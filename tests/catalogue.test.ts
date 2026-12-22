@@ -74,6 +74,11 @@ describe('match', () => {
     }
   })
 
+  it('says that the grid stories need long-term statistics', () => {
+    const reasons = match([]).flatMap((m) => (m.id.startsWith('grid') ? [m.reason] : []))
+    expect(reasons).toEqual(Array(2).fill(expect.stringContaining('long-term statistics')))
+  })
+
   it.each([false, undefined])('treats a device with selected %s as absent', (selected) => {
     const all = [officeAir, officePresence, importMeter, washer, bell, dryer, flap, meter]
     expect(match(all.map((i) => ({ ...i, selected })))).toEqual(match([]))

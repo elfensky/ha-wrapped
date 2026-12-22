@@ -162,6 +162,8 @@ async function list(ha: Connection, type: string): Promise<unknown[]> {
 }
 
 const contacts = new Set<unknown>(['door', 'window', 'opening'])
+// Home Assistant keeps long-term sums, the source of the grid history, only for these.
+const sums = new Set<unknown>(['total', 'total_increasing'])
 const runs = new Set<unknown>(['run', 'running', 'in_use'])
 
 function kindOf(id: string, unit: string | null, attributes: Record<string, unknown>): Kind {
@@ -178,7 +180,8 @@ function kindOf(id: string, unit: string | null, attributes: Record<string, unkn
       return type === 'doorbell' ? 'doorbell' : 'other'
     case 'sensor':
       if (type === 'carbon_dioxide' && unit === 'ppm') return 'co2'
-      if (type === 'energy' && isEnergyUnit(unit)) return 'energy'
+      if (type === 'energy' && isEnergyUnit(unit) && sums.has(attributes.state_class))
+        return 'energy'
       if (type === 'power' && isPowerUnit(unit)) return 'power'
       if (Array.isArray(attributes.options) && attributes.options.some((o) => runs.has(o)))
         return 'cycle'
