@@ -1,16 +1,21 @@
 import { Database } from 'node:sqlite'
-import { needs, split, validRole, withoutStream } from './catalogue.ts'
+import { needs, split, withoutStream } from './catalogue.ts'
 import type { Inventory, Item } from './ha.ts'
-import type { Fact, Profile, Quality } from './measure.ts'
+import type { Fact, Quality } from './measure.ts'
+import {
+  confirm,
+  needOf,
+  restartedScopes,
+  sameEntity,
+  scopeOf,
+  type Confirmed,
+} from './selection.ts'
 import { localDate, type Window } from './time.ts'
 
 declare module 'node:sqlite' {
   // Node 26.11 renamed DatabaseSync to Database. @types/node does not know the new name yet.
   class Database extends DatabaseSync {}
 }
-
-/** An item with its confirmed role. */
-export type Confirmed = Item & { role: string }
 
 /** `start` is the first local date that the version may measure, or empty for no limit. */
 export type Version = { version: number; start: string }
@@ -87,24 +92,7 @@ export type Store = {
 
 const SCHEMA = 1
 
-/**
- * The key of the mapping version of a role. Kinds share it only when they share a fact: co2 reads
- * presence, and a plug and a cycle feed the same count.
- */
-export function scopeOf(role: string): string {
-  const [kind, scope] = split(role)
-  return ({ co2: 'presence', plug: 'cycle' }[kind] ?? kind) + scope
-}
-
 export const factKey = (f: Fact) => `${f.metric} ${f.mappingVersion} ${f.date}`
-
-function needOf(id: string) {
-  const [story, scope] = split(id)
-  const need = Object.hasOwn(needs, story) ? needs[story] : undefined
-  // A summary id with a version is no story id. Without this check, it would match no fact.
-  if (!need || /[#@]/.test(id)) throw new Error('Unknown story')
-  return { roles: need.roles.map((r) => r + scope), facts: need.facts.map((f) => f + scope) }
-}
 
 /** The selection without items that no story needs and no stored fact came from. */
 function prune(old: Selection, stored: string[]): Selection {
@@ -138,53 +126,15 @@ export function planOf({ items, ids, versions, review }: Selection): Plan {
   }
 }
 
-/** The selected items with a role, reduced to what is stored. */
-function confirm(items: Item[]): Confirmed[] {
-  const chosen = items.flatMap((item): Confirmed[] => {
-    const { id, registryId, area, label, kind, unit, role, profile } = item
-    if (!role || item.selected === false) return []
-    if (!validRole.test(role)) throw new Error('A selected item has no supported role')
-    const { startWatts, idleWatts }: Partial<Profile> = profile ?? {}
-    const known = profile ? { profile: { startWatts, idleWatts } as Profile } : {}
-    return [{ id, registryId, area, label, kind, unit, role, ...known }]
-  })
-  if (new Set(chosen.map((i) => i.role)).size < chosen.length)
-    throw new Error('Two selected items share one role')
-  // A cycle state beats a plug profile, so the plug is no source of the count.
-  const cycles = new Set(chosen.filter((i) => split(i.role)[0] === 'cycle').map((i) => i.role))
-  return chosen.filter(
-    (i) => split(i.role)[0] !== 'plug' || !cycles.has(`cycle${split(i.role)[1]}`),
-  )
-}
-
-export const sameEntity = (a: Item, b: Item) =>
-  a.registryId && b.registryId ? a.registryId === b.registryId : a.id === b.id
-
-const sameSource = (a: Confirmed, b: Confirmed) =>
-  withoutStream(a.role) === withoutStream(b.role) &&
-  sameEntity(a, b) &&
-  JSON.stringify(a.profile) === JSON.stringify(b.profile)
-
-/** A new source, or none, for a role that the scope already had. */
-function remapped(before: Confirmed[], after: Confirmed[]): boolean {
-  const roles = new Set(before.map((i) => withoutStream(i.role)))
-  return (
-    before.some((b) => !after.some((a) => sameSource(a, b))) ||
-    after.some((a) => roles.has(withoutStream(a.role)) && !before.some((b) => sameSource(a, b)))
-  )
-}
-
 /** `today` is null while no collector ever ran, so while there is nothing to keep apart. */
 function revise(old: Selection, items: Confirmed[], today: Temporal.PlainDate | null) {
   const versions = { ...old.versions }
-  const inScope = (list: Confirmed[], scope: string) =>
-    list.filter((i) => scopeOf(i.role) === scope)
+  const restarted = restartedScopes(old.items, items)
   for (const scope of new Set([...old.items, ...items].map((i) => scopeOf(i.role)))) {
     const current = versions[scope] ?? { version: 1, start: '' }
-    const changed = remapped(inScope(old.items, scope), inScope(items, scope))
     versions[scope] = current
     // A version that starts tomorrow has no facts yet, so it can still change.
-    if (changed && today && current.start <= today.toString())
+    if (restarted.has(scope) && today && current.start <= today.toString())
       versions[scope] = { version: current.version + 1, start: today.add({ days: 1 }).toString() }
   }
   return versions
