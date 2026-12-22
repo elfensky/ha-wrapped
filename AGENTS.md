@@ -20,6 +20,7 @@ Illustrated calendar recaps for Home Assistant. One self-hosted, single-owner se
 | `npm test` | Tests only |
 | `npm run build` | Bundle into `dist/`. Fails when the code of a package enters it. |
 | `npm run smoke` | Runs the image with a synthetic home. Needs Docker, so CI runs it. |
+| `npm run smoke:app` | Runs the image as a Home Assistant app, with a fake Supervisor. Also in CI. |
 
 ## Repository rules
 
@@ -42,4 +43,5 @@ Illustrated calendar recaps for Home Assistant. One self-hosted, single-owner se
 |---|---|
 | `src/`, `web/` | [Approved design](ha-wrapped-design.md) |
 | `web/` | [Fictional prototypes](files/ha-wrapped-design/) |
+| `wrapped/`, `repository.yaml` | [Home Assistant app](wrapped/DOCS.md), not published |
 | All tasks | [Implementation plans](docs/superpowers/plans/) |
