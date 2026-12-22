@@ -262,6 +262,17 @@ function monthlyTable(months: string[], current: Series) {
   )
 }
 
+/** With too few complete months, compare only the amounts that the meters recorded. */
+function recordedPeak(months: string[], current: Series) {
+  const recorded = current.months.flatMap((u, i) => (u.cost === null ? [] : [{ i, cost: u.cost }]))
+  const [first, second] = recorded.sort((a, b) => b.cost - a.cost)
+  if (!first || !second || money(first.cost) === money(second.cost)) return ''
+  const i = first.i
+  const measured = current.months[i]!
+  const share = contributor(current, i)
+  return `Largest recorded total was ${monthText(months[i]!)} at ${money(first.cost)} (${coverage(measured)})${share || '.'} Missing readings can change the ranking. `
+}
+
 function pattern(months: string[], current: Series) {
   const complete = months.flatMap((month, i) => {
     const u = current.months[i]!
@@ -272,7 +283,7 @@ function pattern(months: string[], current: Series) {
   if (complete.length < 12) {
     const best =
       complete.length < 2
-        ? ''
+        ? recordedPeak(months, current)
         : leaders.length === complete.length
           ? 'Every complete month came to ' + money(peak) + '. '
           : leaders.length === 1
@@ -321,11 +332,17 @@ function pattern(months: string[], current: Series) {
 
 function contributor({ children, months }: Series, index: number) {
   const month = months[index]!
-  if (!children || children.length < 2 || !full(month) || !month.cost) return ''
+  if (
+    !children ||
+    children.length < 2 ||
+    !month.cost ||
+    children.some((d) => d.months[index]!.cost === null)
+  )
+    return ''
   const items = children.map((d) => ({ name: d.name, cost: d.months[index]!.cost! }))
   const [first, second] = items.sort((a, b) => b.cost - a.cost)
   if (money(first!.cost) === money(second!.cost)) return ''
-  return `. ${first!.name} accounted for ${money(first!.cost)}, the largest share.`
+  return `. ${first!.name} accounted for ${money(first!.cost)}, the largest recorded share.`
 }
 
 function monthBars(months: string[], current: Series) {
@@ -384,7 +401,8 @@ function monthBars(months: string[], current: Series) {
       b.tabIndex = i === index ? 0 : -1
       b.setAttribute('aria-checked', String(i === index))
     })
-    output.textContent = bars[index]!.getAttribute('aria-label')! + contributor(current, index)
+    const share = full(current.months[index]!) ? contributor(current, index) : ''
+    output.textContent = bars[index]!.getAttribute('aria-label')! + share
   }
   read(bars.length - 1)
   return el(

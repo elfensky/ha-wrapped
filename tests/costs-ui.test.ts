@@ -169,6 +169,32 @@ it('offers a next step when the home has only a grid meter or no retained device
   expect(root.querySelector('input')).toBeNull()
 })
 
+it('shows the largest recorded total when every month has gaps, without estimating missing hours', () => {
+  const data = home()
+  const room = data.rooms[1]!
+  const oven = room.children![0]!
+  oven.months = oven.months.map((m, i) => reading(i === 3 ? 15 : 10, m.expected, m.expected - 1))
+  oven.total = reading(125, 8760, 8748)
+  room.months = room.months.map((m, i) => reading(i === 3 ? 32 : 27, m.expected, m.expected - 1))
+  room.total = reading(329, 17520, 17508)
+  mountCosts(root, data)
+  expect(detail().textContent).toContain('Largest recorded total was Apr 2025 at €32.00')
+  expect(detail().textContent).toContain('1,439 of 1,440 device-hours')
+  expect(detail().textContent).toContain('Kettle accounted for €17.00')
+  expect(detail().textContent).toContain('Missing readings can change the ranking')
+  expect(detail().textContent).not.toContain('Highest complete month')
+  oven.months[0] = reading(15, 744, 743)
+  room.months[0] = reading(32, 1488, 1487)
+  mountCosts(root, data)
+  expect(detail().textContent).not.toContain('Largest recorded total was')
+  oven.months[3] = reading(null, 720)
+  room.children![1]!.months[3] = reading(40, 720)
+  room.months[3] = reading(40, 1440, 720)
+  mountCosts(root, data)
+  expect(detail().textContent).toContain('Largest recorded total was Apr 2025 at €40.00')
+  expect(detail().textContent).not.toContain('largest recorded share')
+})
+
 it('identifies the device behind a selected month only when the room has full readings for that month', () => {
   const data = home()
   const kitchen = data.rooms[1]!
