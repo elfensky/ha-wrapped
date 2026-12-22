@@ -115,6 +115,30 @@ describe('the image', () => {
   })
 })
 
+describe('the workflow', () => {
+  const workflow = read('.github/workflows/ci.yml')
+
+  it('uses each action by a full commit and can only read', () => {
+    const uses = workflow.match(/uses:.*/g)!
+    expect(uses.length).toBeGreaterThan(0)
+    for (const line of uses) expect(line).toMatch(/^uses: [\w-]+\/[\w-]+@[0-9a-f]{40} # v\d+\.\d+/)
+    const { permissions, jobs } = parse(workflow) as {
+      permissions: unknown
+      jobs: Record<string, Record<string, unknown>>
+    }
+    expect(permissions).toEqual({ contents: 'read' })
+    for (const job of Object.values(jobs)) {
+      expect(job).not.toHaveProperty('permissions')
+      expect(job['timeout-minutes']).toBeLessThanOrEqual(20)
+    }
+  })
+
+  it('publishes nothing', () => {
+    expect(workflow).not.toMatch(/push:\s*true|docker (compose )?push|docker login|npm publish/)
+    expect(workflow).not.toContain('secrets.')
+  })
+})
+
 describe('the bundle', () => {
   const folder = mkdtempSync(join(tmpdir(), 'wrapped-bundle-'))
   const dist = join(folder, 'dist')
