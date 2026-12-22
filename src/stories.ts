@@ -134,7 +134,7 @@ const stories: Story[] = [
     other: 'airGap.clear',
     value: gap,
   },
-  { id: 'cycles', title: 'Appliance runs', suffix: '', unit: 'loads', value: sum() },
+  { id: 'cycles', title: 'Appliance runs', suffix: '', unit: 'runs', value: sum() },
   { id: 'doorbell', title: 'Doorbell', suffix: '', unit: 'presses', value: sum() },
   {
     id: 'quiet',

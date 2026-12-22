@@ -50,7 +50,7 @@ export const samples: Record<string, Sample> = {
   cycles: {
     title: 'Appliance runs',
     suffix: '',
-    headline: '3 loads of laundry',
+    headline: '3 runs of the washer',
     text: 'An estimate from the power of a plug. The missing socks remain a mystery.',
   },
   doorbell: {
