@@ -10,6 +10,8 @@ export type Match = {
   aliases: string[]
   /** One sentence without an entity id, a room or a label. */
   reason: string
+  /** An AI Task chose this story and wrote the reason. */
+  suggested?: true
 }
 
 type Need = {
@@ -118,6 +120,10 @@ const rules: Record<string, Rule> = {
   },
   flap: { kind: 'contact', ...binary, question: 'Confirm that the contact is on a pet flap.' },
 }
+
+/** Whether a rule names the unit. Any other unit is free text of the home. */
+export const isKnownUnit = (unit: string | null) =>
+  !!unit && Object.values(rules).some((rule) => rule.unit(unit))
 
 // The browser and the store hold profiles as JSON, so the types prove nothing.
 function validProfile(profile: Partial<Profile> | null | undefined): boolean {
