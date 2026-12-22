@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configure, send } from '../src/ai-task.ts'
-import { match } from '../src/catalogue.ts'
+import { match, needs } from '../src/catalogue.ts'
 import { previewRequest, suggest, validate, type RequestPreview } from '../src/discovery.ts'
 import type { Item, Kind, Transport } from '../src/ha.ts'
 import { failure, token, url } from './fake-home.ts'
@@ -161,9 +161,28 @@ describe('previewRequest', () => {
     expect(original.instructions).toContain('"Find wasted energy"')
     for (const { alias, kind, unit } of original.devices)
       expect(lines).toContain(`- ${alias}: kind ${kind}, unit ${unit ?? 'none'}`)
-    for (const { id, status, aliases } of original.stories)
-      if (status !== 'missing') expect(lines).toContain(`- ${id}: ${status}, ${aliases.join(', ')}`)
-    expect(lines).toContain('- flap: missing. Needs a contact sensor on a pet flap.')
+    const { air, flap } = needs
+    expect(lines).toContain(`- air: ready, co2-1. ${air!.shows}`)
+    expect(lines).toContain(`- air-2: ready, co2-2. ${air!.shows}`)
+    expect(lines).toContain(`- flap: missing. ${flap!.shows} ${flap!.missing}`)
+    for (const { id, status } of original.stories)
+      expect(lines).toContainEqual(expect.stringMatching(`^- ${id}: ${status}.*\\. [A-Z].+\\.$`))
+  })
+
+  it.each([
+    ['presence', /not .*who/],
+    ['motionNights', /not .*how long.* or who/],
+    ['grid', /import/],
+    ['gridNight', /00:00 and 05:00.*not prove waste/],
+    ['air', /below 1,000 ppm/],
+    ['airGap', /same room/],
+    ['cycles', /power plug is an estimate/],
+    ['doorbell', /not .*visit/],
+    ['quiet', /not .*nobody/],
+    ['flap', /not always one visit/],
+    ['flapNight', /00:00 and 05:00.*not always one visit/],
+  ])('says what the story %s shows, within its limits', (story, limit) => {
+    expect(needs[story]!.shows).toMatch(limit)
   })
 
   it('writes no name, role, profile or address in the text', () => {

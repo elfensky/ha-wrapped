@@ -19,6 +19,8 @@ type Need = {
   facts: string[]
   /** One role is not enough. */
   together?: true
+  /** What the story shows, and what it cannot prove. A fixed text for the owner and the AI Task. */
+  shows: string
   missing: string
 }
 
@@ -30,31 +32,76 @@ export const needs: Record<string, Need> = {
   presence: {
     roles: ['presence'],
     facts: ['presence'],
+    shows:
+      'Hours in which a sensor reported presence in a room. Pets can trigger it, and it does not tell who was there.',
     missing: 'Needs a presence or occupancy sensor.',
   },
   motionNights: {
     roles: ['motion'],
     facts: ['motionNights'],
+    shows:
+      'Number of nights with motion between 00:00 and 05:00. The sensor does not tell how long the motion lasted or who moved, and pets can trigger it.',
     missing: 'Needs a motion sensor.',
   },
-  grid: { roles: ['grid'], facts: ['grid'], missing: GRID },
-  gridNight: { roles: ['grid'], facts: ['gridNight', 'grid'], missing: GRID },
-  air: { roles: ['co2'], facts: ['air'], missing: 'Needs a CO₂ sensor in ppm.' },
+  grid: {
+    roles: ['grid'],
+    facts: ['grid'],
+    shows: 'Electricity import from the grid in kWh. It does not tell which appliance used it.',
+    missing: GRID,
+  },
+  gridNight: {
+    roles: ['grid'],
+    facts: ['gridNight', 'grid'],
+    shows: 'Share of the grid import between 00:00 and 05:00. A high share does not prove waste.',
+    missing: GRID,
+  },
+  air: {
+    roles: ['co2'],
+    facts: ['air'],
+    shows:
+      'Share of the measured time with CO₂ below 1,000 ppm. It does not measure any other pollutant.',
+    missing: 'Needs a CO₂ sensor in ppm.',
+  },
   airGap: {
     roles: ['co2', 'presence'],
     facts: ['airGap.occupied', 'airGap.clear'],
     together: true,
+    shows:
+      'Difference between the average CO₂ with and without presence in the same room. It does not prove the cause.',
     missing: 'Needs a CO₂ sensor and a presence sensor in the same room.',
   },
   cycles: {
     roles: ['cycle', 'plug'],
     facts: ['cycles'],
+    shows: 'Number of completed appliance runs. A count from a power plug is an estimate.',
     missing: 'Needs an appliance that reports its cycle, or a power plug on it.',
   },
-  doorbell: { roles: ['doorbell'], facts: ['doorbell'], missing: BELL },
-  quiet: { roles: ['doorbell'], facts: ['doorbell'], missing: BELL },
-  flap: { roles: ['flap'], facts: ['flap'], missing: FLAP },
-  flapNight: { roles: ['flap'], facts: ['flapNight', 'flap'], missing: FLAP },
+  doorbell: {
+    roles: ['doorbell'],
+    facts: ['doorbell'],
+    shows: 'Number of doorbell presses. A press does not prove a visit or a delivery.',
+    missing: BELL,
+  },
+  quiet: {
+    roles: ['doorbell'],
+    facts: ['doorbell'],
+    shows:
+      'Longest run of fully measured days without a doorbell press. It does not prove that nobody came.',
+    missing: BELL,
+  },
+  flap: {
+    roles: ['flap'],
+    facts: ['flap'],
+    shows: 'Number of openings of the pet flap. One opening is not always one visit.',
+    missing: FLAP,
+  },
+  flapNight: {
+    roles: ['flap'],
+    facts: ['flapNight', 'flap'],
+    shows:
+      'Share of the flap openings between 00:00 and 05:00. One opening is not always one visit.',
+    missing: FLAP,
+  },
 }
 
 // '@' separates a version in a summary id.
