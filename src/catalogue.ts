@@ -81,6 +81,7 @@ type Rule = {
 
 const ROOM = 'Name the room of the sensor.'
 const CHOOSE = 'Choose one device, because two selected devices have the same role.'
+const MISFIT = 'A selected device no longer fits its role, so choose again or deselect it.'
 const READY = 'The selected devices measure what this story needs.'
 
 const unitless = (unit: string | null) => !unit
@@ -119,11 +120,15 @@ const rules: Record<string, Rule> = {
 }
 
 // The browser and the store hold profiles as JSON, so the types prove nothing.
-const validProfile = ({ startWatts, idleWatts }: Partial<Profile> = {}) =>
-  Number.isFinite(startWatts) &&
-  Number.isFinite(idleWatts) &&
-  idleWatts! > 0 &&
-  startWatts! >= idleWatts!
+function validProfile(profile: Partial<Profile> | null | undefined): boolean {
+  const { startWatts, idleWatts } = profile ?? {}
+  return (
+    Number.isFinite(startWatts) &&
+    Number.isFinite(idleWatts) &&
+    idleWatts! > 0 &&
+    startWatts! >= idleWatts!
+  )
+}
 
 /** What a selected item can be, or null when it fits no story. */
 function judge(item: Item) {
@@ -132,15 +137,19 @@ function judge(item: Item) {
     ? split(item.role)
     : [Object.keys(rules).find((k) => rules[k]!.kind === item.kind) ?? '', '']
   const rule = rules[kind]
-  if (!rule?.unit(item.unit)) return null
+  if (!rule) return null
   const domain = item.id.split('.')[0]!
-  if (item.kind !== rule.kind && !(item.kind === 'other' && rule.domains.includes(domain)))
-    return null
+  const fits =
+    rule.unit(item.unit) &&
+    (item.kind === rule.kind || (item.kind === 'other' && rule.domains.includes(domain)))
+  // Without a role, there is no earlier choice to ask about.
+  if (!fits && !item.role) return null
   const confirmed =
+    fits &&
     !!item.role &&
     (!rule.named || scope.slice(1).trim() !== '') &&
     (kind !== 'plug' || validProfile(item.profile))
-  return { kind, scope, confirmed, question: rule.question }
+  return { kind, scope, confirmed, question: fits ? rule.question : MISFIT }
 }
 
 /** Whether the item is selected, and has all that its role needs. */
@@ -164,7 +173,7 @@ function unique(name: string, taken: Set<string>): string {
 export function assignRoles(items: Item[]): Item[] {
   const result = items.map((item) => ({ ...item }))
   const selected = result.filter((i) => i.selected === true)
-  const open = selected.filter((i) => !i.role)
+  const open = selected.filter((i) => !i.role && judge(i))
   // A cycle and a plug with one name are one appliance, so a label must not take the name of a plug.
   const taken = new Set(selected.flatMap((i) => i.role?.replace(/^plug/, 'cycle') ?? []))
   for (const item of open) {
@@ -215,7 +224,7 @@ function matchScope(id: string, need: Need, own: Candidate[], all: Candidate[]):
     id,
     status: open || shared ? 'confirm' : 'ready',
     aliases: used.map((c) => c.alias),
-    reason: shared ? CHOOSE : (open?.question ?? READY),
+    reason: open?.question ?? (shared ? CHOOSE : READY),
   }
 }
 
