@@ -252,14 +252,16 @@ const grid: Reducer = (streams, { w, dayStart, nightEnd, dayEnd, night, nightSec
   let [total, shareTotal, nightTotal] = [0, 0, 0]
   for (const [i, a] of events.entries()) {
     const next = events[i + 1]
-    const end = next?.at ?? w.end
+    // Without a later reading nothing shows what the meter did.
+    if (!next) continue
+    const end = next.at
     if (end <= w.start || a.at >= w.end) continue
     const from = numeric(a.value)
-    const to = next ? numeric(next.value) : from
+    const to = numeric(next.value)
     if (from === null || to === null || to < from) continue
     const long = end - a.at > HOUR
     // The interval ends after this window: only its time up to midnight can count here.
-    const open = !next || end > w.end
+    const open = end > w.end
     if (open && (long || w.end !== dayEnd)) continue
     if (long && a.at < dayStart) continue
     // Time follows the interval's end, so it can precede w.start but never the local day.
@@ -380,7 +382,8 @@ function byRole(events: Observation[]): Context['roles'] {
  * in force before `w.start`, with a null for a role whose state is unknown. A role without any
  * observation gets no fact. The components of adjacent parts sum to those of the whole day,
  * except `motionNights`, which merges by maximum. Energy counts readings up to and including
- * `w.end`. Everything else ends before it.
+ * `w.end`, and needs the next reading after it to measure the time up to midnight. Everything else
+ * ends before `w.end`.
  */
 export function reduceDay(w: Window, events: Observation[], options: ReduceOptions = {}): Fact[] {
   const { mappingVersion = 1, profiles = {}, estimated = false } = options
