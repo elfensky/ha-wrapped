@@ -181,7 +181,7 @@ export function comparisonOf(summary: Summary): string {
       ? 'No comparison. The period before has no full data for the same number of days.'
       : 'No comparison. It needs full data for these dates.'
   const change = round(value - previous)
-  if (!change) return 'The same as on the same days before.'
+  if (!change) return 'About the same as on the same days before.'
   const size = amount(Math.abs(change), unit === '%' ? 'points' : unit)
   return `${size} ${change > 0 ? 'more' : 'less'} than the same days before.`
 }

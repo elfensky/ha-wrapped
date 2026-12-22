@@ -38,7 +38,7 @@ const numberText = (value: number) => value.toLocaleString('en-US', { maximumFra
 const units: Record<string, [one: string, more: string]> = {
   h: ['hour', 'hours'],
   nights: ['night', 'nights'],
-  loads: ['load', 'loads'],
+  runs: ['run', 'runs'],
   presses: ['press', 'presses'],
   days: ['day', 'days'],
   openings: ['opening', 'openings'],

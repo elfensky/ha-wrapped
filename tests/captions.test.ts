@@ -11,6 +11,8 @@ import {
 } from '../web/captions.ts'
 import { scene, sceneOf, scenes, type Scene } from '../web/scenes.ts'
 import {
+  bars,
+  cell,
   click,
   dates,
   fact,
@@ -32,7 +34,7 @@ const units: Record<string, string> = {
   gridNight: '%',
   air: '%',
   airGap: 'ppm',
-  cycles: 'loads',
+  cycles: 'runs',
   doorbell: 'presses',
   quiet: 'days',
   flap: 'openings',
@@ -70,7 +72,7 @@ describe('a caption', () => {
     ['flap', '1 swing of the flap.'],
   ])('of %s is singular for one', (id, headline) => {
     expect(caption(id, 1).headline).toBe(headline)
-    expect(caption(id, 1).text).not.toMatch(/\b1 (hours|nights|loads|presses|days|openings)\b/)
+    expect(caption(id, 1).text).not.toMatch(/\b1 (hours|nights|runs|presses|days|openings)\b/)
   })
 
   const zeros: Record<string, [headline: string, text: RegExp]> = {
@@ -146,7 +148,9 @@ describe('a comparison', () => {
     [2, 3, 'presses', '1 press less than the same days before.'],
     [71, 75.5, '%', '4.5 percentage points less than the same days before.'],
     [71, 70, '%', '1 percentage point more than the same days before.'],
-    [5, 5, 'h', 'The same as on the same days before.'],
+    [5, 5, 'h', 'About the same as on the same days before.'],
+    [1, 3, 'runs', '2 runs less than the same days before.'],
+    [3, 2, 'runs', '1 run more than the same days before.'],
     [0, 4, 'h', '4 hours less than the same days before.'],
   ])('of %d with %d %s', (value, previous, unit, expected) => {
     expect(compare(value, previous, unit)).toBe(expected)
@@ -243,6 +247,16 @@ describe('days that the story cannot use', () => {
 })
 
 describe('the numbers on the page', () => {
+  it('count runs of an appliance, in the chart and in the table', async () => {
+    const facts = [fact('cycles:Washer', '2026-12-14', 1), fact('cycles:Washer', '2026-12-15', 2)]
+    await open({ ids: ['cycles:Washer'], facts })
+    click('See the numbers ↓')
+    expect(cell('Mon').textContent).toBe('1 run')
+    expect(cell('Tue').textContent).toBe('2 runs')
+    expect(bars()[1]!.getAttribute('aria-label')).toContain('2 runs')
+    expect(page()).not.toMatch(/\bloads?\b/)
+  })
+
   it('say so far when the highest month or year still runs', async () => {
     const facts = dates('2026-10-01', '2026-12-19').map((date) =>
       fact('flap', date, date < '2026-12' ? 1 : 9),
