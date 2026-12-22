@@ -11,6 +11,7 @@ import { facts } from './story.ts'
 import { messageOf } from './wizard.ts'
 
 const states: Record<Status['state'], string> = {
+  connecting: 'Connecting to Home Assistant…',
   collecting: 'Collecting',
   paused: 'Paused',
   offline: 'Offline. Home Assistant does not answer, and this time can stay blank.',
@@ -54,7 +55,7 @@ function pauseControl(p: Page, { status }: Recap): Child[] {
       () => p.api.pause(!isPaused),
       () => {
         // The next reply can fail, and the page must not show the old state.
-        const state = isPaused ? 'collecting' : 'paused'
+        const state = isPaused ? 'connecting' : 'paused'
         p.recap = { ...p.recap!, status: { ...p.recap!.status, state } }
         void p.load(p.wanted, isPaused ? 'Collection runs again.' : 'Collection is paused.')
       },

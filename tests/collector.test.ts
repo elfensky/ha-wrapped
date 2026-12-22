@@ -460,12 +460,59 @@ describe('connection', () => {
     expect(factsOn(db, today)['presence:office']?.validSeconds).toBe(hours(1) - 30)
   })
 
+  it('is connecting until the first try ends, and offline during each later one', async () => {
+    const { clock, house, db, run } = await office()
+    const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    house.online = false
+    house.delay = first.promise
+    const running = run()
+    expect(db.status().state).toBe('connecting')
+    first.resolve()
+    const stop = await running
+    expect(db.status().state).toBe('offline')
+    house.delay = second.promise
+    await clock.to('2026-12-14T08:00:30')
+    expect([house.opens, db.status().state]).toEqual([2, 'offline'])
+    house.online = true
+    second.resolve()
+    await settle()
+    expect(db.status().state).toBe('collecting')
+    stop()
+  })
+
+  it('is connecting after a resume, also when the last try before the pause failed', async () => {
+    const { house, db, run } = await office()
+    house.online = false
+    await run()
+    db.pause()
+    expect(db.status().state).toBe('paused')
+    db.resume()
+    expect(db.status().state).toBe('connecting')
+    await settle()
+    expect(db.status().state).toBe('offline')
+  })
+
+  it('stays connecting when a try fails during a pause', async () => {
+    const { house, db, run } = await office()
+    const answer = Promise.withResolvers<void>()
+    house.online = false
+    house.delay = answer.promise
+    const running = run()
+    db.pause()
+    answer.resolve()
+    await running
+    db.resume()
+    expect(db.status().state).toBe('connecting')
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
   it('does not connect before a selection exists, and starts at once on a save', async () => {
     const { clock, house, db, run } = await collecting('2026-12-14T08:00', [desk], [])
     await run()
     await clock.to('2026-12-14T09:00')
     expect([house.opens, db.status().state]).toEqual([0, 'idle'])
     db.saveSelection([desk], ['presence:office'])
+    expect(db.status().state).toBe('connecting')
     await settle()
     expect([house.opens, db.status().state]).toEqual([1, 'collecting'])
   })
@@ -512,7 +559,11 @@ describe('connection', () => {
     stop()
     slow.resolve()
     await settle()
-    expect([house.opens, house.connection.alive, db.status().state]).toEqual([2, false, 'offline'])
+    expect([house.opens, house.connection.alive, db.status().state]).toEqual([
+      2,
+      false,
+      'connecting',
+    ])
   })
 
   it('stops at once during a slow first connection, and leaves the store alone', async () => {

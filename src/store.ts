@@ -40,7 +40,8 @@ export type Plan = {
 }
 
 export type Status = {
-  state: 'idle' | 'collecting' | 'paused' | 'offline'
+  /** While `connecting`, no try ended since the collection began. */
+  state: 'idle' | 'connecting' | 'collecting' | 'paused' | 'offline'
   /** ISO times. */
   lastCheck: string | null
   lastImport: string | null
@@ -89,8 +90,11 @@ export type Store = {
 
   /** Whether there is something to collect, and no pause. */
   active: () => boolean
-  /** The collector keeps this. It does not survive a restart. */
-  connected: boolean
+  /**
+   * The collector keeps this. It does not survive a restart. Null means that no try to connect ended
+   * since the collection began.
+   */
+  connected: boolean | null
   finishImport: (at: number, failedDates: string[]) => void
   status: () => Status
   /** Runs after each owner action. Returns a function that removes the listener. */
@@ -419,11 +423,12 @@ export function openStore(path: string, now: () => number = Date.now): Store {
     },
 
     active,
-    connected: false,
+    connected: null,
     finishImport: (at, failed) => set('import', { at: failed.length ? imported().at : at, failed }),
     status: () => {
       const last = imported()
-      const running = store.connected ? 'collecting' : 'offline'
+      const { connected } = store
+      const running = connected === null ? 'connecting' : connected ? 'collecting' : 'offline'
       return {
         state: paused() ? 'paused' : active() ? running : 'idle',
         lastCheck: iso(store.checkpoint()),
