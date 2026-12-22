@@ -256,6 +256,11 @@ describe('validate', () => {
     ['a long reason', { ...good, reason: 'x'.repeat(301) }],
     ['a line break', { ...good, reason: 'a\nb' }],
     ['a control character', { ...good, reason: 'a\u001b[1mb' }],
+    ['a change of direction', { ...good, reason: 'a\u202eb' }],
+    ['an invisible character', { ...good, reason: 'a\u200bb' }],
+    ['a lone surrogate', { ...good, reason: 'a\ud800b' }],
+    ['a line separator', { ...good, reason: 'a\u2028b' }],
+    ['a paragraph separator', { ...good, reason: 'a\u2029b' }],
     ['markup', { ...good, reason: '<img src=x>' }],
     ['a link', { ...good, reason: 'See https://example.test' }],
     ['null', null],
@@ -266,6 +271,11 @@ describe('validate', () => {
 
   it('accepts a reason of 300 characters', () => {
     expect(check([{ ...good, reason: 'x'.repeat(300) }])).toHaveLength(1)
+  })
+
+  it('accepts units, accents, currency and simple emoji', () => {
+    const reason = 'CO₂ is 20 °C, café €30 🙂 ☀️'
+    expect(check([{ ...good, reason }])).toEqual([{ ...goodMatch, reason }])
   })
 
   it('keeps the first of two entries with one id', () => {

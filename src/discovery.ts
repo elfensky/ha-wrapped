@@ -102,11 +102,12 @@ function listIn(raw: unknown): unknown[] {
   return Array.isArray(value) ? value.slice(0, MAX_ENTRIES) : []
 }
 
+// A format character can reorder or hide text.
 const isPlainText = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.trim() !== '' &&
   value.length <= MAX_TEXT &&
-  !/[\p{Cc}<]|:\/\//u.test(value)
+  !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}<]|:\/\//u.test(value)
 
 /**
  * The allowed matches that an untrusted answer suggests, in its order. Only the reason comes from
