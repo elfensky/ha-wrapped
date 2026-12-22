@@ -23,9 +23,9 @@ async function start() {
   root.replaceChildren(opening('', start))
   if (isRetry) focusTitle()
   try {
-    const { ids, stories, status } = await api.recap('week', '')
+    const { ids, removed } = await api.recap('week', '')
     // The owner can read and delete stored days also after the last story was removed.
-    if (ids.length || stories.length || status.earliest !== null) mountRecap(root, api, setup)
+    if (ids.length || removed.length) mountRecap(root, api, setup)
     else mountSetup(root, api, recap)
   } catch (error) {
     root.replaceChildren(opening(messageOf(error), start))

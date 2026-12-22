@@ -93,7 +93,7 @@ beforeEach(() => {
     }),
     recap: vi.fn<Api['recap']>(),
     pause: vi.fn<Api['pause']>(),
-    deleteStory: vi.fn<Api['deleteStory']>(),
+    deleteStories: vi.fn<Api['deleteStories']>(),
     reset: vi.fn<Api['reset']>(),
   }
 })

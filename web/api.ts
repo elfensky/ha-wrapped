@@ -34,10 +34,9 @@ export type Recap = {
   /** A fictional home, without owner controls. */
   demo: boolean
   ids: string[]
-  /**
-   * The stories of `ids`, and of a removed story while days are stored that only it reads. Never
-   * another one that the same facts could tell.
-   */
+  /** As Store.removed returns them. Their stored days can all be in another period. */
+  removed: string[]
+  /** The stories of `ids` and `removed`. Never another one that the same facts could tell. */
   stories: Summary[]
 }
 
@@ -52,7 +51,8 @@ export type Api = {
   /** An empty anchor is today in the zone of Home Assistant. */
   recap: (period: Period, anchor: string) => Promise<Recap>
   pause: (paused: boolean) => Promise<void>
-  deleteStory: (id: string) => Promise<void>
+  /** Deletes all of them, or none. */
+  deleteStories: (ids: string[]) => Promise<void>
   reset: () => Promise<void>
 }
 
@@ -85,6 +85,6 @@ export const api: Api = {
   saveSelection: (items, ids) => call('api/selection', { items, ids }),
   recap: (period, anchor) => call(`api/recap?${new URLSearchParams({ period, anchor })}`),
   pause: (paused) => call('api/pause', { paused }),
-  deleteStory: (id) => call('api/delete', { id }),
+  deleteStories: (ids) => call('api/delete', { ids }),
   reset: () => call('api/reset', { confirm: 'reset' }),
 }

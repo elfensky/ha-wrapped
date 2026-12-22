@@ -2,8 +2,7 @@ import { beforeEach, vi } from 'vitest'
 import { needs, split } from '../src/catalogue.ts'
 import type { Fact } from '../src/measure.ts'
 import type { Status } from '../src/store.ts'
-import { needOf } from '../src/selection.ts'
-import { openStore } from '../src/store.ts'
+import { openStore, type Store } from '../src/store.ts'
 import { summarize, type Summary } from '../src/stories.ts'
 import {
   comparisonFor,
@@ -46,6 +45,17 @@ export function dates(from: string, to: string): string[] {
 /** What the fictional home stores. A test can change it. */
 export let home: { facts: Fact[]; ids: string[]; status: Status; demo: boolean; today: string }
 
+/** Runs `work` on a real store with the facts and the stories of the home. */
+function stored<T>(work: (db: Store) => T): T {
+  const db = openStore(':memory:')
+  db.setZone(ZONE)
+  db.saveSelection([], home.ids)
+  db.put(...home.facts)
+  const result = work(db)
+  db.close()
+  return result
+}
+
 /** The reply of the service, calculated by its own rules. */
 export function reply(period: Period, anchor: string): Recap {
   const { facts, ids, status, demo, today } = home
@@ -56,11 +66,8 @@ export function reply(period: Period, anchor: string): Recap {
     const at = Temporal.PlainDate.from(f.date).toZonedDateTime(ZONE).epochMilliseconds
     return at >= w.start && at < w.end
   }
-  const read = ids.flatMap((id) => needOf(id).facts)
-  const isShown = (s: Summary) => {
-    const id = s.id.replace(/@\d+$/, '')
-    return ids.includes(id) || needOf(id).facts.some((f) => !read.includes(f))
-  }
+  const removed = stored((db) => db.removed())
+  const isShown = (s: Summary) => [...ids, ...removed].includes(s.id.replace(/@\d+$/, ''))
   const from = localDate(window.start, ZONE).toString()
   const current = windowFor(today, period, ZONE, today).start === window.start
   return {
@@ -74,6 +81,7 @@ export function reply(period: Period, anchor: string): Recap {
     demo,
     status,
     ids,
+    removed,
     stories: summarize(facts.filter(inWindow(window)), period, window, {
       previous: before ? facts.filter(inWindow(before)) : undefined,
       sources: Object.fromEntries(ids.map((id) => [id, `Sensor of ${split(id)[0]}`])),
@@ -83,17 +91,13 @@ export function reply(period: Period, anchor: string): Recap {
 }
 
 /** Deletes from the fictional home by the rule of the real store. */
-function deleteStored(id: string) {
-  const db = openStore(':memory:')
-  db.setZone(ZONE)
-  db.saveSelection([], home.ids)
-  db.put(...home.facts)
-  db.deleteStory(id)
-  home.ids = db.selection().ids
-  const all = { start: Date.UTC(2000), end: Date.UTC(2100), zone: ZONE, period: 'day' } as const
-  home.facts = db.read(all)
-  db.close()
-}
+const deleteStored = (ids: string[]) =>
+  stored((db) => {
+    db.deleteStories(ids)
+    home.ids = db.selection().ids
+    const all = { start: Date.UTC(2000), end: Date.UTC(2100), zone: ZONE, period: 'day' } as const
+    home.facts = db.read(all)
+  })
 
 /** A summary without a calculation, for a text or a drawing. */
 export const summary = (id: string, more: Partial<Summary> = {}): Summary => ({
@@ -151,7 +155,7 @@ beforeEach(() => {
     pause: vi.fn<Api['pause']>(async (paused) => {
       home.status.state = paused ? 'paused' : 'collecting'
     }),
-    deleteStory: vi.fn<Api['deleteStory']>(async (id) => deleteStored(id)),
+    deleteStories: vi.fn<Api['deleteStories']>(async (ids) => deleteStored(ids)),
     reset: vi.fn<Api['reset']>(async () => {
       home.ids = []
     }),

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { needOf } from '../src/selection.ts'
 import type { Status } from '../src/store.ts'
+import { titleOf } from '../web/samples.ts'
 import {
   activeStory,
   api,
@@ -14,8 +16,10 @@ import {
   open,
   page,
   press,
+  reply,
   root,
   settle,
+  STORIES,
   stories,
   text,
 } from './fake-recap.ts'
@@ -145,7 +149,7 @@ describe('the deletion of a story', () => {
     await open(usual)
     click('Office air')
     click('Delete Office air…')
-    expect(api.deleteStory).not.toHaveBeenCalled()
+    expect(api.deleteStories).not.toHaveBeenCalled()
     expect(text(question())).toContain('Delete Office air?')
     expect(text(question())).toMatch(/all its days.+earlier setups/)
     expect(text(question())).toContain('cannot be undone')
@@ -161,10 +165,11 @@ describe('the deletion of a story', () => {
     click('Office air')
     click('Delete Office air…')
     await press('Delete Office air')
-    expect(api.deleteStory).toHaveBeenCalledExactlyOnceWith('air:Office')
+    expect(api.deleteStories).toHaveBeenCalledExactlyOnceWith(['air:Office'])
     expect(stories()).toEqual(['Grid electricity', 'Overnight grid share'])
     expect(activeStory()).toBe('Grid electricity')
     expect(focused()).toContain('Office air is deleted.')
+    expect(focused()).toContain('You can choose it again in the setup. It then starts at once.')
     click('Set it up again')
     expect(setup).toHaveBeenCalledOnce()
   })
@@ -195,7 +200,7 @@ describe('the deletion of a story', () => {
     click('Office air (earlier setup, version 1)')
     click('Delete Office air…')
     await press('Delete Office air')
-    expect(api.deleteStory).toHaveBeenCalledWith('air:Office')
+    expect(api.deleteStories).toHaveBeenCalledWith(['air:Office'])
   })
 
   const doorbell = dates('2026-12-14', '2026-12-19').map((date) => fact('doorbell', date, 0))
@@ -217,6 +222,7 @@ describe('the deletion of a story', () => {
     expect(text(question())).toMatch(new RegExp(`deletes the days of ${other}`))
     await press(`Delete ${name}`)
     expect(stories()).toEqual(['Office air'])
+    expect(api.deleteStories).toHaveBeenCalledOnce()
     expect(text(root.querySelector('#note'))).toContain(other)
     expect(new Set(home.facts.map((f) => f.metric))).toEqual(new Set(['air:Office']))
   })
@@ -228,6 +234,81 @@ describe('the deletion of a story', () => {
     api.recap.mockRejectedValueOnce(new Error('No answer'))
     await press('Delete Overnight grid share')
     expect(stories()).toEqual(['Office air'])
+  })
+
+  it('of two stories says how to choose both again', async () => {
+    await open({ ids: ['air:Office'], facts }, () => {})
+    click('Overnight grid share')
+    click('Delete Overnight grid share…')
+    await press('Delete Overnight grid share')
+    expect(text(root.querySelector('#note'))).toContain(
+      'Overnight grid share and Grid electricity are deleted.You can choose them again in the setup. They then start at once.',
+    )
+  })
+
+  it('names a removed story whose days are all in another period', async () => {
+    const earlier = dates('2026-11-02', '2026-11-08').flatMap((date) => [
+      fact('grid', date, 6),
+      fact('gridNight', date, 1, night),
+    ])
+    await open({ ids: ['grid'], facts: [...earlier, fact('grid', '2026-12-15', 6)] })
+    click('Delete Grid electricity…')
+    expect(text(question())).toContain('deletes the days of Overnight grid share')
+    await press('Delete Grid electricity')
+    expect(home.facts).toEqual([])
+    expect(headline()).toBe('No story is selected.')
+  })
+
+  it('that fails keeps every story, the question and the error', async () => {
+    await open({ ids: ['air:Office'], facts })
+    click('Overnight grid share')
+    click('Delete Overnight grid share…')
+    api.deleteStories.mockRejectedValue(new Error('No answer'))
+    await press('Delete Overnight grid share')
+    expect(api.deleteStories).toHaveBeenCalledExactlyOnceWith(['gridNight', 'grid'])
+    expect(alertText()).toContain('No answer')
+    expect(text(question())).toContain('deletes the days of Grid electricity')
+    expect(stories()).toEqual(['Grid electricity', 'Overnight grid share', 'Office air'])
+    expect(home.facts).toHaveLength(facts.length)
+  })
+
+  it('of the last stored days leaves no word of stored days, also before the next reply', async () => {
+    await open({ ids: [], facts: facts.filter((f) => f.metric === 'air:Office') })
+    click('Delete Office air…')
+    const next = Promise.withResolvers<never>()
+    api.recap.mockReturnValueOnce(next.promise)
+    await press('Delete Office air')
+    expect(headline()).toBe('No story is selected.')
+    expect(page()).not.toContain('Stored days exist')
+    next.reject(new Error('No answer'))
+    await settle()
+    expect(alertText()).toContain('No answer')
+    expect(page()).not.toContain('Stored days exist')
+  })
+
+  const pairs = STORIES.flatMap((a, i) => STORIES.slice(i + 1).map((b) => [a, b] as const))
+  const metricsOf = (ids: readonly string[]) => new Set(ids.flatMap((id) => needOf(id).facts))
+  it.each(pairs)('of %s or %s leaves the same on the page as in the store', async (...pair) => {
+    const stored = [...metricsOf(pair)].map((metric) => fact(metric, '2026-11-02', 1, night))
+    for (const ids of [[], [pair[0]], [pair[1]], [...pair]])
+      for (const target of pair) {
+        await open({ ids, facts: stored })
+        const name = titleOf(target)
+        // A chosen story reads all days of this one, so this one has none of its own.
+        if (!has(name)) continue
+        click(name)
+        click(`Delete ${name}…`)
+        const before = stories()
+        const words = text(question())
+        // The page must be right without the next reply.
+        api.recap.mockRejectedValueOnce(new Error('No answer'))
+        await press(`Delete ${name}`)
+        const { ids: chosen, removed } = reply('week', '')
+        expect(stories().sort()).toEqual([...chosen, ...removed].map(titleOf).sort())
+        for (const gone of before.filter((s) => s !== name && !stories().includes(s)))
+          expect(words).toContain(gone)
+        expect(new Set(home.facts.map((f) => f.metric))).toEqual(metricsOf([...chosen, ...removed]))
+      }
   })
 
   it('names no other story whose days a chosen story keeps', async () => {
@@ -245,14 +326,14 @@ describe('the deletion of a story', () => {
     await open(usual)
     click('Delete Grid electricity…')
     doubleClick('Delete Grid electricity')
-    expect(api.deleteStory).not.toHaveBeenCalled()
+    expect(api.deleteStories).not.toHaveBeenCalled()
     expect(question()).not.toBeNull()
   })
 
   it('that fails keeps the story and the question', async () => {
     await open(usual)
     click('Delete Grid electricity…')
-    api.deleteStory.mockRejectedValueOnce(new Error('No answer'))
+    api.deleteStories.mockRejectedValueOnce(new Error('No answer'))
     await press('Delete Grid electricity')
     expect(alertText()).toContain('No answer')
     expect(stories()).toHaveLength(3)
@@ -273,7 +354,7 @@ describe('the deletion of a story', () => {
     await open(usual)
     click('Delete Grid electricity…')
     const answer = Promise.withResolvers<void>()
-    api.deleteStory.mockReturnValueOnce(answer.promise)
+    api.deleteStories.mockReturnValueOnce(answer.promise)
     click('Delete Grid electricity')
     click('Office air')
     answer.resolve()

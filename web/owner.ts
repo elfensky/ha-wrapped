@@ -4,7 +4,7 @@ import type { Recap } from './api.ts'
 import { baseOf } from './captions.ts'
 import { button, el, type Child } from './dom.ts'
 import { dateText, momentText } from './format.ts'
-import type { Entry, Page } from './page.ts'
+import { entriesOf, type Entry, type Page } from './page.ts'
 import { alertBox, checkbox } from './parts.ts'
 import { titleOf } from './samples.ts'
 import { facts } from './story.ts'
@@ -24,7 +24,7 @@ async function act(p: Page, work: () => Promise<void>, done: () => void) {
   if (p.busy) return
   p.busy = true
   p.failure = ''
-  p.note = ''
+  p.deleted = []
   p.draw()
   try {
     await work()
@@ -40,7 +40,7 @@ async function act(p: Page, work: () => Promise<void>, done: () => void) {
 function ask(p: Page, confirm: Page['confirm'], focus: string) {
   p.confirm = confirm
   p.failure = ''
-  p.note = ''
+  p.deleted = []
   p.draw()
   document.getElementById(focus)?.focus()
 }
@@ -82,21 +82,21 @@ const question = (title: string, ...children: Child[]) =>
   )
 
 const namesOf = (ids: string[]) => ids.map(titleOf).join(' and ')
+const deletedText = (ids: string[]) => `${namesOf(ids)} ${ids.length > 1 ? 'are' : 'is'} deleted.`
 
 /**
  * By the rule of the store, a deletion keeps only the facts that a chosen story reads. `sharing`
- * are those stories. `lost` are the removed stories of this page that need a deleted fact.
+ * are those stories. `lost` are the removed stories that need a deleted fact.
  */
-function effectOf({ ids, stories }: Recap, id: string) {
+function effectOf({ ids, removed }: Recap, id: string) {
   const own = needOf(id).facts
   const reads = (facts: string[]) => (i: string) => needOf(i).facts.some((f) => facts.includes(f))
   const chosen = ids.filter((i) => i !== id)
   const kept = chosen.flatMap((i) => needOf(i).facts)
-  const others = new Set(stories.map((s) => baseOf(s.id)))
-  others.delete(id)
+  const others = removed.filter((i) => i !== id)
   return {
     sharing: chosen.filter(reads(own)),
-    lost: [...others].filter(reads(own.filter((f) => !kept.includes(f)))),
+    lost: others.filter(reads(own.filter((f) => !kept.includes(f)))),
   }
 }
 
@@ -113,19 +113,21 @@ function deletion(p: Page, recap: Recap, id: string): HTMLElement {
   const remove = () =>
     act(
       p,
-      async () => {
-        // Each lost story can have facts of its own, which no story could show any more.
-        for (const i of [...lost, id]) await p.api.deleteStory(i)
-      },
+      // Each lost story can have facts of its own, which no story could show any more.
+      () => p.api.deleteStories(gone),
       () => {
         // The next reply can fail, and the deleted days must be gone from the page all the same.
-        const { ids, stories } = p.recap!
-        const left = { ids: ids.filter(isOther), stories: stories.filter((s) => isOther(s.id)) }
-        p.recap = { ...p.recap!, ...left }
-        if (!isOther(p.selected)) p.selected = left.stories[0]?.id ?? left.ids[0] ?? ''
+        const { ids, removed, stories } = p.recap!
+        p.recap = {
+          ...p.recap!,
+          ids: ids.filter(isOther),
+          removed: removed.filter(isOther),
+          stories: stories.filter((s) => isOther(s.id)),
+        }
+        if (!isOther(p.selected)) p.selected = entriesOf(p.recap, '')[0]?.id ?? ''
         p.confirm = null
-        p.note = `${namesOf(gone)} ${lost.length ? 'are' : 'is'} deleted.`
-        void p.load(p.wanted, p.note)
+        p.deleted = gone
+        void p.load(p.wanted, deletedText(gone))
         document.getElementById('note')?.focus()
       },
     )
@@ -208,7 +210,8 @@ function statusFacts({ status, zone }: Recap): HTMLElement {
 /** The status of the collection, and what the owner can do about it. */
 export function controls(p: Page, recap: Recap, entry: Entry | undefined): HTMLElement {
   const { review } = recap.status
-  const { confirm, setup } = p
+  const { confirm, deleted, setup } = p
+  const [them, start] = deleted.length > 1 ? ['them', 'They then start'] : ['it', 'It then starts']
   const id = entry && baseOf(entry.id)
   return el(
     'section',
@@ -226,12 +229,12 @@ export function controls(p: Page, recap: Recap, entry: Entry | undefined): HTMLE
         ),
         setup && button('Choose in the setup', setup, { class: 'choice', disabled: p.busy }),
       ),
-    !!p.note &&
+    deleted.length > 0 &&
       el(
         'div',
         { class: 'box notice', id: 'note', tabindex: -1 },
-        el('p', {}, p.note),
-        setup && el('p', {}, 'You can choose it again in the setup. It then starts at once.'),
+        el('p', {}, deletedText(deleted)),
+        setup && el('p', {}, `You can choose ${them} again in the setup. ${start} at once.`),
         setup && button('Set it up again', setup, { class: 'choice' }),
       ),
     ...pauseControl(p, recap),

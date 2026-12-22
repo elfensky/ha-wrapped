@@ -314,8 +314,8 @@ describe('owner actions', () => {
     house.past(bell, { '2026-12-14T07:00': 'press' })
     await run()
     await clock.to('2026-12-14T09:00')
-    db.deleteStory('presence:office')
-    db.deleteStory('doorbell')
+    db.deleteStories(['presence:office'])
+    db.deleteStories(['doorbell'])
     await clock.to('2026-12-14T10:00')
     expect(Object.keys(factsOn(db, today)).sort()).toEqual([
       'air:office',
@@ -324,8 +324,8 @@ describe('owner actions', () => {
       'doorbell',
     ])
     expect(factsOn(db, today)['airGap.occupied:office']?.validSeconds).toBe(hours(2))
-    db.deleteStory('airGap:office')
-    db.deleteStory('quiet')
+    db.deleteStories(['airGap:office'])
+    db.deleteStories(['quiet'])
     await clock.to('2026-12-14T11:00')
     expect(Object.keys(factsOn(db, today))).toEqual(['air:office'])
     expect(factsOn(db, today)['air:office']?.validSeconds).toBe(hours(3))

@@ -74,8 +74,16 @@ export type Store = {
   resume: () => void
   /** Whether there was a pause at any moment of the window. */
   pausedIn: (w: Window) => boolean
-  /** Removes a story, the facts that no other selected story reads, and the items without a use. */
-  deleteStory: (id: string) => void
+  /**
+   * Removes the stories, their facts that no other selected story reads, and the items without a
+   * use. All in one transaction.
+   */
+  deleteStories: (ids: string[]) => void
+  /**
+   * The stories that are not selected, but have all their facts stored, and at least one of them is
+   * read by no selected story.
+   */
+  removed: () => string[]
   /** Deletes everything, also from the free space of the file. */
   reset: () => void
 
@@ -124,6 +132,17 @@ export function planOf({ items, ids, versions, review }: Selection): Plan {
     metrics: new Set(all.flatMap((n) => n.facts)),
     versions,
   }
+}
+
+/** By the rule of `Store.removed`. A selected story has no fact that no selected story reads. */
+function removedFrom(selection: Selection, stored: string[]): string[] {
+  const kept = planOf(selection).metrics
+  const scopes = [...new Set(stored.map((metric) => split(metric)[1]))]
+  const all = Object.keys(needs).flatMap((story) => scopes.map((scope) => story + scope))
+  return all.filter((id) => {
+    const own = needOf(id).facts
+    return own.every((metric) => stored.includes(metric)) && own.some((metric) => !kept.has(metric))
+  })
 }
 
 /** `today` is null while no collector ever ran, so while there is nothing to keep apart. */
@@ -379,10 +398,10 @@ export function openStore(path: string, now: () => number = Date.now): Store {
     pause: () => void (setPaused(true) && changed()),
     resume: () => void (setPaused(false) && changed()),
     pausedIn,
-    deleteStory: (id) => {
-      const own = needOf(id).facts
+    deleteStories: (ids) => {
+      const own = ids.flatMap((id) => needOf(id).facts)
       const old = selection()
-      const next = { ...old, ids: old.ids.filter((i) => i !== id) }
+      const next = { ...old, ids: old.ids.filter((id) => !ids.includes(id)) }
       const kept = planOf(next).metrics
       transact(db, () => {
         for (const metric of own) if (!kept.has(metric)) facts.remove(metric)
@@ -390,6 +409,7 @@ export function openStore(path: string, now: () => number = Date.now): Store {
       })
       changed()
     },
+    removed: () => removedFrom(selection(), facts.metrics()),
     reset: () => {
       transact(db, () => db.exec('DELETE FROM facts; DELETE FROM state;'))
       changed()

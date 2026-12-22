@@ -520,7 +520,7 @@ describe('setup', () => {
   it('stores a selection that the store can delete again', () => {
     saveSelection(db, [officePresence, importMeter], ['presence:Office', 'grid'])
     db.put(presenceFact)
-    db.deleteStory('presence:Office')
+    db.deleteStories(['presence:Office'])
     expect(factsOn(db, '2026-12-14')).toEqual({})
     expect(stored()).toEqual([[importMeter.id, 'grid']])
   })

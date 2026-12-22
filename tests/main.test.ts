@@ -68,21 +68,19 @@ it('opens the recap of the current week when stories are stored', async () => {
 it('opens the recap of stored days without a selected story', async () => {
   store()
   home.ids = []
-  home.status.earliest = null
   await start()
   expect(headline()).toBe('36 kWh from the grid.')
   expect(has('Change setup')).toBe(true)
 })
 
 it('opens the recap when the stored days are in another period', async () => {
-  home.status.earliest = '2026-11-02'
+  home.facts = [fact('grid', '2026-11-02', 6)]
   await start()
-  expect(headline()).toBe('No story is selected.')
-  expect(page()).toContain('Stored days exist since 2 Nov 2026.')
+  expect(headline()).toBe('No data for these dates')
+  expect(has('Delete Grid electricity…')).toBe(true)
 })
 
 it('opens the setup without stored stories, and the recap after a save', async () => {
-  home.status.earliest = null
   await start()
   expect(headline()).toBe('Meet your home.')
   await press('Discover stories →')
@@ -135,7 +133,6 @@ it('keeps the wizard during a save, so that a failure is seen', async () => {
 })
 
 it('has no way back in the first setup', async () => {
-  home.status.earliest = null
   await start()
   expect(has('← Back to the recap')).toBe(false)
 })
@@ -155,7 +152,6 @@ it('has the theme control in the setup, and keeps the choice for the recap', asy
 })
 
 it('uses the stored theme in the setup too', async () => {
-  home.status.earliest = null
   localStorage.setItem('ha-wrapped-theme', 'dark')
   await start()
   expect(document.documentElement.dataset.theme).toBe('dark')
