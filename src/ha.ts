@@ -41,8 +41,15 @@ export type Source = {
    * Emits the current state of every item, then changes, and returns a cancel function. A
    * watch that cannot start, or an `emit` that throws, ends the connection. `ping` then
    * rejects with the reason.
+   *
+   * `gone` gets the id of an entity that Home Assistant removed or does not have, before any state
+   * of another entity that takes the id.
    */
-  watch: (items: Item[], emit: (e: Observation) => void) => () => void
+  watch: (
+    items: Item[],
+    emit: (e: Observation) => void,
+    gone?: (entity: string) => void,
+  ) => () => void
   /** Rejects when the connection is lost or slow. */
   ping: () => Promise<void>
   close: () => void
@@ -243,26 +250,31 @@ function changeIn(event: unknown, selected: Set<unknown>): State | null {
   return removed && missing(id, removed)
 }
 
-function watch(ha: Connection, items: Item[], emit: (e: Observation) => void): () => void {
+function watch(ha: Connection, ...[items, emit, gone]: Parameters<Source['watch']>): () => void {
   const observers = items.map((item) => ({ id: item.id, observe: observer(item) }))
   const selected = new Set<unknown>(items.map((i) => i.id))
   let cancelled = false
   let early: State[] | null = []
 
+  const tell = (handler: () => void) => {
+    if (cancelled || ha.ended()) return
+    try {
+      handler()
+    } catch {
+      // Inside a socket listener this would be uncaught and stop the process.
+      ha.end(new Error('The observation handler failed'))
+    }
+  }
   const apply = (state: State) => {
     for (const { id, observe } of observers) {
       const observation = id === state.id ? observe(state) : null
-      if (!observation || cancelled || ha.ended()) continue
-      try {
-        emit(observation)
-      } catch {
-        // Inside a socket listener this would be uncaught and stop the process.
-        ha.end(new Error('The observation handler failed'))
-      }
+      if (observation) tell(() => emit(observation))
     }
   }
   const subscription = ha.subscribe({ event_type: 'state_changed' }, (event) => {
     const state = changeIn(event, selected)
+    // At once, because the snapshot can already have another entity with this id.
+    if (state?.absent) tell(() => gone?.(state.id))
     if (state && early) early.push(state)
     else if (state) apply(state)
   })
@@ -272,7 +284,10 @@ function watch(ha: Connection, items: Item[], emit: (e: Observation) => void): (
     const now = Temporal.Now.instant()
     const states = rows.flatMap((row) => parseState(row) ?? [])
     const snapshot = new Map(states.map((s) => [s.id, s]))
-    for (const id of new Set(items.map((i) => i.id))) apply(snapshot.get(id) ?? missing(id, now))
+    for (const id of new Set(items.map((i) => i.id))) {
+      if (!snapshot.has(id)) tell(() => gone?.(id))
+      apply(snapshot.get(id) ?? missing(id, now))
+    }
     // The snapshot already contains any change that is not newer than its own state.
     for (const state of early ?? []) {
       const known = snapshot.get(state.id)
@@ -338,7 +353,7 @@ export async function connect(
       info,
       inventory: () => readInventory(ha),
       history: (items, w) => readHistory({ command: ha.command, get }, items, w),
-      watch: (items, emit) => watch(ha, items, emit),
+      watch: (...watched) => watch(ha, ...watched),
       ping: async () => void (await ha.command('ping', {}, QUICK)),
       close: () => ha.end(new Error('The connection to Home Assistant is closed')),
     }

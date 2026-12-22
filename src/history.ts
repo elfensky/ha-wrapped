@@ -9,7 +9,14 @@ export type Reader = {
 }
 
 /** The parts of a Home Assistant state that count as evidence. */
-export type State = { id: string; value: string; changed: Temporal.Instant; unit: string | null }
+export type State = {
+  id: string
+  value: string
+  changed: Temporal.Instant
+  unit: string | null
+  /** Home Assistant has no such entity. */
+  absent?: true
+}
 
 type Value = Observation['value']
 type Convert = Record<string, (value: number) => number>
@@ -134,6 +141,7 @@ export const missing = (id: string, changed: Temporal.Instant): State => ({
   value: 'unavailable',
   changed,
   unit: null,
+  absent: true,
 })
 
 /**
