@@ -1,4 +1,5 @@
 import { split } from '../src/catalogue.ts'
+import { capital } from './format.ts'
 
 type Sample = {
   /** The title without a scope, and what follows a scope. Both as in the recap. */
@@ -80,9 +81,12 @@ export const samples: Record<string, Sample> = {
 
 export const sampleOf = (id: string) => samples[split(id)[0]]!
 
+/** The room or the appliance of a story, or empty. */
+export const placeOf = (id: string) => capital(split(id)[1].slice(1).replaceAll('_', ' '))
+
 /** The title of a story, such as 'Office air' for 'air:Office'. */
 export function titleOf(id: string): string {
   const { title, suffix } = sampleOf(id)
-  const name = split(id)[1].slice(1).replaceAll('_', ' ')
-  return name ? name.charAt(0).toUpperCase() + name.slice(1) + suffix : title
+  const place = placeOf(id)
+  return place ? place + suffix : title
 }

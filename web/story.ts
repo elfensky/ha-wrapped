@@ -3,7 +3,16 @@ import type { Recap } from './api.ts'
 import { basisOf, comparisonOf, coverageOf, baseOf, highestOf, limitOf } from './captions.ts'
 import { chart, table } from './chart.ts'
 import { button, el, type Child } from './dom.ts'
-import { amount, binName, binSpan, dateText, momentText, rangeText, type Range } from './format.ts'
+import {
+  amount,
+  binName,
+  binSpan,
+  dateText,
+  isCurrent,
+  momentText,
+  rangeText,
+  type Range,
+} from './format.ts'
 import { rangeOf, tell, type Entry, type Page } from './page.ts'
 import { scene, sceneOf } from './scenes.ts'
 
@@ -19,9 +28,12 @@ export const facts = (...pairs: ([name: string, ...value: Child[]] | false)[]) =
     }),
   )
 
-function numbers(p: Page, summary: Summary, range: Range, zone: string): HTMLElement {
+function numbers(p: Page, summary: Summary, range: Range, recap: Recap): HTMLElement {
   const { id, bins, unit, source, lastImport } = summary
-  const best = bins[highestOf(summary)]
+  const top = highestOf(summary)
+  const best = bins[top]
+  // The last bin can hold the days of a month or a year that still runs.
+  const runs = top === bins.length - 1 && isCurrent(range, recap.today)
   const remember = (index: number) => {
     p.bin = index
   }
@@ -33,12 +45,12 @@ function numbers(p: Page, summary: Summary, range: Range, zone: string): HTMLEle
     facts(
       !!best && [
         `Highest ${binSpan(range)} with full data`,
-        `${binName(range, best.label)}, ${amount(best.value!, unit)}`,
+        `${binName(range, best.label)}${runs ? ' so far' : ''}, ${amount(best.value!, unit)}`,
       ],
       ['Calculation', basisOf(id)],
       ['Limits', limitOf(id)],
       ['Source', source || 'Not named'],
-      ['Last import', momentText(lastImport, zone)],
+      ['Last import', momentText(lastImport, recap.zone)],
     ),
   )
 }
@@ -50,7 +62,7 @@ const evidence = (summary: Summary, range: Range) =>
     { class: 'body evidence' },
     facts(
       ['Dates', rangeText(range)],
-      ['Measured', `${coverageOf(summary)} of the expected time`],
+      ['Measured and used', `${coverageOf(summary)} of the expected time`],
       summary.value !== null && ['Comparison', comparisonOf(summary)],
     ),
   )
@@ -97,7 +109,7 @@ export function story(p: Page, recap: Recap, entry: Entry): Child[] {
         }),
     ),
     !!range && !!summary && evidence(summary, range),
-    isOpen && numbers(p, summary, range, recap.zone),
+    isOpen && numbers(p, summary, range, recap),
   ]
 }
 

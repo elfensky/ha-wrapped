@@ -79,6 +79,22 @@ describe('the chart', () => {
     expect(text(root.querySelector('.chart'))).toContain('-50 ppm')
   })
 
+  it('keeps the state of an incomplete bin inside of the drawing', () => {
+    // 'Partial' is about 40 pixels long, and goes up from its start.
+    const starts = () =>
+      [...root.querySelectorAll('.upright')].map((n) => Number(n.getAttribute('y')))
+    for (const [first, second] of [
+      [0, -5],
+      [1, -5],
+      [-5, -1],
+      [5, 0],
+    ]) {
+      draw([bin('Mon', first!, false), bin('Tue', second!, false)], { unit: 'ppm' })
+      expect(starts()).toHaveLength(2)
+      for (const y of starts()) expect(y).toBeGreaterThanOrEqual(42)
+    }
+  })
+
   it('uses the whole of 100% for a share', () => {
     draw([bin('Mon', 50), bin('Tue', 25)], { unit: '%' })
     expect(size(0, 'height')).toBeCloseTo((level('.zero-line') - level('.top-line')) / 2)

@@ -73,7 +73,8 @@ export const needs: Record<string, Need> = {
   cycles: {
     roles: ['cycle', 'plug'],
     facts: ['cycles'],
-    shows: 'Number of completed appliance runs. A count from a power plug is an estimate.',
+    shows:
+      'Number of appliance runs that ended. It does not tell whether the program finished. A count from a power plug is an estimate.',
     missing: 'Needs an appliance that reports its cycle, or a power plug on it.',
   },
   doorbell: {
