@@ -1,12 +1,15 @@
 import type { Period } from '../src/time.ts'
 import type { Api, Recap } from './api.ts'
 import { button, el, swap, type Child } from './dom.ts'
-import { controls } from './owner.ts'
-import { currentOf, entriesOf, tell, type Entry, type Page, type View } from './page.ts'
+import { controls, renewStatus } from './owner.ts'
+import { currentOf, entriesOf, isWaiting, tell, type Entry, type Page, type View } from './page.ts'
 import { alertBox, hero } from './parts.ts'
 import { datesOf, story } from './story.ts'
 import { openTheme, topRow } from './theme.ts'
 import { messageOf } from './wizard.ts'
+
+/** Between two looks at an import that runs. */
+const AGAIN = 5_000
 
 const periods: Record<Period, string> = {
   week: 'Week',
@@ -64,14 +67,15 @@ function navigation(p: Page, recap: Recap): Child[] {
   ]
 }
 
-const announce = (p: Page, recap: Recap, entry: Entry) =>
-  p.say(`${entry.title}. ${tell(recap, entry).headline} ${datesOf(recap)}`)
+/** By the last reply, because its status can be newer than the page. */
+const announce = (p: Page, entry: Entry) =>
+  p.say(`${entry.title}. ${tell(p.recap!, entry).headline} ${datesOf(p.recap!)}`)
 
-function picker(p: Page, recap: Recap, entries: Entry[], current: Entry): HTMLElement {
+function picker(p: Page, entries: Entry[], current: Entry): HTMLElement {
   const pick = (entry: Entry) => {
     Object.assign(p, { selected: entry.id, bin: -1, confirm: null, failure: '', deleted: [] })
     p.draw()
-    announce(p, recap, entry)
+    announce(p, entry)
   }
   return el(
     'div',
@@ -113,9 +117,7 @@ function view(p: Page): Child[] {
       { 'aria-busy': p.loading && 'true' },
       ...navigation(p, recap),
       !!p.problem && el('div', { class: 'body' }, failed(p.problem, retry)),
-      ...(current
-        ? [...story(p, recap, current), picker(p, recap, entries, current)]
-        : empty(p, recap)),
+      ...(current ? [...story(p, recap, current), picker(p, entries, current)] : empty(p, recap)),
       !recap.demo && controls(p, recap, current),
     ),
   ]
@@ -136,13 +138,68 @@ async function load(p: Page, wanted: View, message?: string) {
   if (turn !== p.turn) return
   Object.assign(p, { loading: false, problem })
   if (recap) Object.assign(p, { recap, shown: wanted, bin: -1 })
-  const current = recap && currentOf(entriesOf(recap, p.selected), p.selected)
+  const current = recap && presentOf(p, recap)
   // The first story also stays selected when other dates give another order.
   p.selected ||= current?.id ?? ''
   p.draw()
   if (message) p.say(message)
-  else if (recap && current) announce(p, recap, current)
+  else if (recap && current) announce(p, current)
   else p.say('')
+  follow(p)
+}
+
+/** Looks again later, while the service will soon have something else to tell. */
+function follow(p: Page) {
+  clearTimeout(p.timer)
+  if (p.recap && isWaiting(p.recap)) p.timer = setTimeout(() => void look(p), AGAIN)
+}
+
+/**
+ * The owner waits for something, or reads something that a new page would close or say again. An
+ * error is an alert, which a screen reader says each time that it is drawn.
+ */
+const isHeld = (p: Page) =>
+  p.busy ||
+  p.loading ||
+  !!(p.confirm || p.failure || p.problem || document.activeElement?.closest('#note'))
+
+/** Loads the shown view again, without a word when it fails. */
+async function look(p: Page) {
+  if (!p.isOpen()) return
+  if (isHeld(p)) return follow(p)
+  const { turn, shown } = p
+  const recap = await p.api.recap(shown.period, shown.anchor).catch(() => null)
+  // After a load of the owner, that load follows.
+  if (turn !== p.turn || !p.isOpen()) return
+  if (recap && !isHeld(p)) renew(p, recap)
+  follow(p)
+}
+
+const presentOf = (p: Page, recap: Recap) => currentOf(entriesOf(recap, p.selected), p.selected)
+
+const headlineOf = (p: Page, recap: Recap) => {
+  const entry = presentOf(p, recap)
+  return entry && tell(recap, entry).headline
+}
+
+/** What the page shows of a reply, except for the facts that `renewStatus` shows. */
+function contentOf(p: Page, recap: Recap): string {
+  const own = ['state', 'lastCheck', 'earliest', ...(p.expanded ? [] : ['lastImport'])]
+  return JSON.stringify([headlineOf(p, recap), recap], (key, value: unknown) =>
+    own.includes(key) ? undefined : value,
+  )
+}
+
+/** Draws the page only when it has something new, because that costs a screen reader its place. */
+function renew(p: Page, reply: Recap) {
+  const before = p.recap!
+  // The days of an import that runs come all at once, when it is done.
+  const recap = isWaiting(reply) ? { ...before, status: reply.status } : reply
+  p.recap = recap
+  if (contentOf(p, before) === contentOf(p, recap)) return renewStatus(recap)
+  p.draw()
+  const current = presentOf(p, recap)
+  if (current && headlineOf(p, before) !== headlineOf(p, recap)) announce(p, current)
 }
 
 /** Shows the illustrated recap in `root`. `setup` opens the wizard. */
@@ -160,6 +217,7 @@ export function mountRecap(root: HTMLElement, api: Api, setup?: () => void): voi
     loading: false,
     problem: '',
     turn: 0,
+    timer: undefined,
     selected: '',
     expanded: false,
     bin: -1,
@@ -168,6 +226,7 @@ export function mountRecap(root: HTMLElement, api: Api, setup?: () => void): voi
     failure: '',
     deleted: [],
     draw: () => swap(stage, ...view(p)),
+    isOpen: () => stage.isConnected,
     say: (text) => {
       status.textContent = text
     },
