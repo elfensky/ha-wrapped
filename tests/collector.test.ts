@@ -499,6 +499,7 @@ describe('connection', () => {
     house.online = false
     house.delay = answer.promise
     const running = run()
+    await settle()
     db.pause()
     answer.resolve()
     await running

@@ -185,7 +185,9 @@ const headlineOf = (p: Page, recap: Recap) => {
 /** What the page shows of a reply, except for the facts that `renewStatus` shows. */
 function contentOf(p: Page, recap: Recap): string {
   const own = ['state', 'lastCheck', 'earliest', ...(p.expanded ? [] : ['lastImport'])]
-  return JSON.stringify([headlineOf(p, recap), recap], (key, value: unknown) =>
+  // A pause also changes the button.
+  const isPaused = recap.status.state === 'paused'
+  return JSON.stringify([headlineOf(p, recap), isPaused, recap], (key, value: unknown) =>
     own.includes(key) ? undefined : value,
   )
 }

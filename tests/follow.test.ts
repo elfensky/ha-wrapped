@@ -143,6 +143,16 @@ describe('the page', () => {
     expect(requests()).toHaveLength(2)
   })
 
+  it('shows the way back from a pause that began in another window', async () => {
+    home.status.lastImport = '2026-12-20T02:15:00.000Z'
+    await show()
+    expect(has('Pause collection')).toBe(true)
+    home.status.state = 'paused'
+    await wait(5_000)
+    expect(state()).toBe('Paused')
+    expect(has('Resume collection')).toBe(true)
+  })
+
   it('goes on after a try without an answer, and shows no error', async () => {
     await show()
     api.recap.mockRejectedValueOnce(new Error('No answer'))
