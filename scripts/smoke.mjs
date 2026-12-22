@@ -3,7 +3,7 @@
 // Two things differ from README.md. The files come from -f, not from COMPOSE_FILE. The token file has
 // mode 644, not the owner 1000 and mode 400, because a change of the owner needs sudo.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import console from 'node:console'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -72,7 +72,11 @@ function stop() {
   const id = home(['ps', '--all', '--quiet', 'wrapped']).toString().trim()
   assert.equal(docker(['inspect', '--format', '{{.State.ExitCode}}', id]).toString().trim(), '0')
   assert.ok(!docker(['inspect', id]).includes(TOKEN), 'The container settings show the token')
-  assert.ok(!home(['logs', 'wrapped']).includes(TOKEN), 'The log shows the token')
+  // Docker gives the warnings of the service on stderr.
+  const { status, stdout, stderr } = spawnSync('docker', ['logs', id], { encoding: 'utf8' })
+  assert.equal(status, 0)
+  assert.match(stdout, /listens on 0\.0\.0\.0:8080 in mode standalone/)
+  assert.ok(!`${stdout}${stderr}`.includes(TOKEN), 'The log shows the token')
 }
 
 // The query of a decade sorts and shows each of these stories, because each room is a valid one.
