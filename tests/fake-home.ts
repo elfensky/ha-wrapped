@@ -72,11 +72,11 @@ export class FakeHome {
 
   change(new_state: unknown, entity_id = (new_state as Json).entity_id, time = '09:00:00') {
     const data = { entity_id, old_state: null, new_state }
-    this.push({
-      id: this.sent.find((m) => m.type === 'subscribe_events')?.id,
-      type: 'event',
-      event: { event_type: 'state_changed', time_fired: iso(time), data },
-    })
+    const event = { event_type: 'state_changed', time_fired: iso(time), data }
+    const ended = this.sent.map((m) => m.subscription)
+    for (const { type, id } of this.sent)
+      if (type === 'subscribe_events' && !ended.includes(id))
+        this.push({ id, type: 'event', event })
   }
 
   receive(message: Json) {

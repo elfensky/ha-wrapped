@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Database } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { start, streak } from '../src/collector.ts'
 import { reduceDay, type Observation } from '../src/measure.ts'
 import { openStore } from '../src/store.ts'
@@ -349,6 +350,98 @@ describe('live evidence', () => {
     await clock.to('2026-12-14T09:00')
     expect(factsOn(db, today)['presence:office']?.validSeconds).toBe(hours(1))
   })
+})
+
+describe('a failing store', () => {
+  /** Runs SQL from outside, so that the store of the collector really fails. */
+  async function onDisk() {
+    const folder = mkdtempSync(join(tmpdir(), 'ha-wrapped-'))
+    const path = join(folder, 'failing.db')
+    const setup = await collecting('2026-12-14T08:00', [desk], ['presence:office'], path)
+    setup.house.past(desk, { '2026-12-14T07:00': 'on' })
+    const other = new Database(path)
+    onTestFinished(() => {
+      other.close()
+      setup.db.close()
+      rmSync(folder, { recursive: true })
+    })
+    return { ...setup, sql: (text: string) => other.exec(text) }
+  }
+  const alive = (connections: { alive: boolean }[]) => connections.filter((c) => c.alive).length
+
+  it('leaves no connection open when writes fail, and recovers', async () => {
+    const { clock, house, db, run, sql } = await onDisk()
+    sql(`CREATE TRIGGER full BEFORE INSERT ON state BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    const stop = await run()
+    await clock.to('2026-12-14T09:00:10')
+    expect([house.opens, alive(house.connections)]).toEqual([121, 0])
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['Collection stopped: disk full']])
+    sql('DROP TRIGGER full')
+    await clock.to('2026-12-14T10:00')
+    expect(factsOn(db, today)['presence:office']?.validSeconds).toBe(hours(1) - 30)
+    house.drop()
+    await clock.to('2026-12-14T10:10')
+    expect(console.warn).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('repeats an import that the store cut off, also before the daily job', async () => {
+    const { clock, house, db, run } = await collecting(
+      '2026-12-14T01:00',
+      [desk],
+      ['presence:office'],
+    )
+    house.past(desk, { '2026-12-12T07:00': 'on' })
+    const put = vi.spyOn(db, 'put')
+    const fail = () => {
+      throw new Error('disk I/O error')
+    }
+    put.mockImplementationOnce(fail).mockImplementationOnce(fail)
+    await run()
+    await clock.to('2026-12-14T01:02')
+    expect(factsOn(db, '2026-12-13')['presence:office']?.validSeconds).toBe(hours(24))
+    expect(db.status()).toMatchObject({ state: 'collecting', failedDates: [] })
+    expect(console.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('survives failing reads, and recovers', async () => {
+    const { clock, house, db, run, sql } = await onDisk()
+    const stop = await run()
+    await clock.to('2026-12-14T09:00:10')
+    sql('ALTER TABLE state RENAME TO away')
+    await clock.to('2026-12-14T09:59:50')
+    expect([alive(house.connections), db.connected]).toEqual([0, false])
+    expect(console.warn).toHaveBeenCalledTimes(1)
+    sql('ALTER TABLE away RENAME TO state')
+    await clock.to('2026-12-14T11:00')
+    expect(factsOn(db, today)['presence:office']?.validSeconds).toBe(hours(2))
+    stop()
+  })
+
+  it.each(['active', 'zone', 'selection', 'measured', 'checkpoint'] as const)(
+    'survives one failure of any read of %s',
+    async (read) => {
+      for (let nth = 0; nth < 6; nth++) {
+        const { clock, house, db, run } = await office()
+        house.past(desk, { '2026-12-12T07:00': 'on' })
+        const real = db[read] as () => unknown
+        let calls = 0
+        vi.spyOn(db, read).mockImplementation((() => {
+          if (calls++ === nth) throw new Error('disk I/O error')
+          return real()
+        }) as never)
+        const stop = await run()
+        await clock.to('2026-12-14T08:10')
+        db.pause()
+        db.resume()
+        await settle()
+        await clock.to('2026-12-14T09:00')
+        expect([db.connected, alive(house.connections)]).toEqual([true, 1])
+        expect(factsOn(db, '2026-12-13')['presence:office']?.validSeconds).toBe(hours(24))
+        stop()
+      }
+    },
+  )
 })
 
 describe('connection', () => {
