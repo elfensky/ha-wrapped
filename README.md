@@ -169,7 +169,7 @@ Browsers:
 
 Appliances and doorbells:
 
-- An appliance that reports an unknown word for its state shows no data for that time.
+- An appliance that reports an unknown word for its state shows no data for that time. A run with such a word is not counted.
 - A run counts when it ends. Some appliances report a cancelled run as an ended one, so it counts too.
 - A restart of the service loses a run that is in progress.
 - A count from a power plug is an estimate.
@@ -178,7 +178,7 @@ Appliances and doorbells:
 Electricity:
 
 - A meter without long-term statistics in Home Assistant gives no story.
-- Two meters, for a day and a night tariff, give two stories. There is no sum.
+- HA Wrapped reads one grid meter. With separate meters for a day and a night tariff, first make one total in Home Assistant.
 
 Rooms and days:
 
