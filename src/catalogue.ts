@@ -165,19 +165,16 @@ export function assignRoles(items: Item[]): Item[] {
   const result = items.map((item) => ({ ...item }))
   const selected = result.filter((i) => i.selected === true)
   const open = selected.filter((i) => !i.role)
-  const roles = new Set(selected.flatMap((i) => i.role ?? []))
+  // A cycle and a plug with one name are one appliance, so a label must not take the name of a plug.
+  const taken = new Set(selected.flatMap((i) => i.role?.replace(/^plug/, 'cycle') ?? []))
   for (const item of open) {
     const room = scopeFrom(item.area ?? '')
-    if (!room) continue
-    if (item.kind === 'co2') item.role = `co2:${room}`
-    if (item.kind === 'presence' || item.kind === 'motion')
-      item.role = unique(`${item.kind}:${room}#${item.id}`, roles)
-  }
-  // A scope has one mapping version, so a device named after a room must not share it.
-  const scopes = new Set(selected.map((i) => split(i.role ?? '')[1].slice(1)))
-  for (const item of open)
     if (item.kind === 'doorbell' || item.kind === 'cycle')
-      item.role = `${item.kind}:${unique(scopeFrom(item.label) || item.id, scopes)}`
+      item.role = unique(`${item.kind}:${scopeFrom(item.label) || item.id}`, taken)
+    else if (room && item.kind === 'co2') item.role = `co2:${room}`
+    else if (room && (item.kind === 'presence' || item.kind === 'motion'))
+      item.role = unique(`${item.kind}:${room}#${item.id}`, taken)
+  }
   return result
 }
 

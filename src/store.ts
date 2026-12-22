@@ -88,12 +88,12 @@ export type Store = {
 const SCHEMA = 1
 
 /**
- * The part of the mapping that shares a version. Roles without a scope have their own, except that
- * co2 reads presence, and a plug and a cycle feed the same fact.
+ * The key of the mapping version of a role. Kinds share it only when they share a fact: co2 reads
+ * presence, and a plug and a cycle feed the same count.
  */
 export function scopeOf(role: string): string {
   const [kind, scope] = split(role)
-  return scope || ({ co2: 'presence', plug: 'cycle' }[kind] ?? kind)
+  return ({ co2: 'presence', plug: 'cycle' }[kind] ?? kind) + scope
 }
 
 export const factKey = (f: Fact) => `${f.metric} ${f.mappingVersion} ${f.date}`

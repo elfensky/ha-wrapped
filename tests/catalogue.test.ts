@@ -289,17 +289,15 @@ describe('assignRoles', () => {
     ])
   })
 
-  it('never shares the scope of a room or another appliance with a label', () => {
-    // A shared scope would share a mapping version too.
-    const [office, washing] = [
-      { ...bell, label: 'Office' },
-      { ...dryer, label: 'washer' },
-    ]
-    expect(roles(office, officePresence, washing, washer)).toEqual([
-      'doorbell:Office 2',
-      'presence:Office#binary_sensor.office',
+  it('never shares the name of an appliance by accident', () => {
+    const washing = { ...dryer, label: 'washer' }
+    const twin = { ...washing, id: 'sensor.twin' }
+    const named = { ...bell, label: 'washer' }
+    expect(roles(washing, twin, washer, named)).toEqual([
       'cycle:washer 2',
+      'cycle:washer 3',
       'plug:washer',
+      'doorbell:washer',
     ])
   })
 
@@ -343,6 +341,7 @@ describe('setup', () => {
   })
   afterEach(() => db.close())
 
+  const chosen = (item: Item) => ({ ...item, selected: true })
   const stored = () => db.selection().items.map((i) => [i.id, i.role])
   const presenceFact = {
     metric: 'presence:Office',
@@ -410,7 +409,7 @@ describe('setup', () => {
     const second = { ...officeAir, id: 'sensor.b', registryId: 'reg-b' }
     saveSelection(db, [second, officeAir], [])
     expect(stored()).toEqual([[officeAir.id, 'co2:Office']])
-    expect(db.selection().versions[':Office']?.version).toBe(1)
+    expect(db.selection().versions['presence:Office']?.version).toBe(1)
   })
 
   it('starts a new version tomorrow for another source, and none for a label', () => {
@@ -420,10 +419,25 @@ describe('setup', () => {
     save(known!)
     expect(db.selection()).toMatchObject({
       items: [{ label: 'Garden gate', role: 'doorbell:Front door' }],
-      versions: { ':Front door': { version: 1 } },
+      versions: { 'doorbell:Front door': { version: 1 } },
     })
     save({ ...bell, id: 'event.b', registryId: 'reg-b' })
-    expect(db.selection().versions[':Front door']).toEqual({ version: 2, start: '2026-12-15' })
+    expect(db.selection().versions['doorbell:Front door']).toEqual({
+      version: 2,
+      start: '2026-12-15',
+    })
+  })
+
+  it('keeps the version of a doorbell named after a room when the room changes', () => {
+    const office = { ...bell, label: 'Office' }
+    saveSelection(db, [office], ['doorbell:Office'])
+    const [known] = db.selection().items
+    saveSelection(db, [known!, officePresence].map(chosen), ['doorbell:Office', 'presence:Office'])
+    saveSelection(db, [chosen(known!)], ['doorbell:Office'])
+    expect(db.selection().versions).toMatchObject({
+      'doorbell:Office': { version: 1 },
+      'presence:Office': { version: 2 },
+    })
   })
 
   it('stores a selection that the store can delete again', () => {
@@ -467,7 +481,7 @@ describe('setup', () => {
       saveSelection(db, prepare(items, db.selection()), ['presence:Office'])
       expect(db.selection()).toMatchObject({
         items: [{ id: 'binary_sensor.renamed' }],
-        versions: { ':Office': { version: 1 } },
+        versions: { 'presence:Office': { version: 1 } },
       })
     })
 
