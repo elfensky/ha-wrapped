@@ -194,4 +194,27 @@ describe('questions with a keyboard or a screen reader', () => {
     click('Use it again')
     expect(focused().getAttribute('aria-label')).toBe('Odd thing')
   })
+
+  it('keep the focus on the same device, also when another question comes first', async () => {
+    const attic = selected({ ...air, area: 'Attic' })
+    const shelf = { ...attic, id: 'sensor.shelf', registryId: 'reg-shelf', label: 'Shelf' }
+    const floor = { ...attic, id: 'sensor.floor', registryId: 'reg-floor', label: 'Floor' }
+    await mount([stored(air, 'co2:Office'), shelf, floor])
+    toReview()
+    for (const name of ['Desk air', 'Shelf', 'Floor']) {
+      const change = buttons('Change').find((b) => groupOf(b) === name)
+      change!.click()
+      expect(focused().getAttribute('aria-label')).toBe(name)
+      click('Cancel')
+    }
+  })
+
+  it('move the focus to a choice that the answer of the device opened', async () => {
+    const shelf = selected({ ...roomless, id: 'sensor.shelf', registryId: 'reg-s', label: 'Shelf' })
+    await mount([stored(air, 'co2:Office'), shelf, selected(contact)])
+    toReview()
+    type('Room of Shelf', 'Office')
+    click('Use this room')
+    expect(focused().getAttribute('aria-label')).toBe('Choose one device')
+  })
 })

@@ -30,13 +30,23 @@ export function describe({ role, profile }: Item): string {
 type Control = HTMLInputElement | HTMLSelectElement
 type Problem = { text: string; field: Control }
 
-/** Draws the step again. The focus goes to the open question of this device, or to the next one. */
+/**
+ * Draws the step again. The focus goes to the open question of this device, then to a choice that
+ * includes it, or else to the next question.
+ */
 export function proceed(w: Wizard, item: Item): void {
   w.refresh()
   const at = w.items.indexOf(item)
   const open = [...document.querySelectorAll<HTMLElement>('.question')]
-  const from = (index: number) => open.find((node) => Number(node.dataset.item) >= index)
-  const next = from(at) ?? from(0) ?? document.getElementById('stories')
+  const items = (node: HTMLElement) => node.dataset.items!.split(' ').map(Number)
+  const own = open.filter((node) => items(node).includes(at))
+  const later = open.find((node) => items(node)[0]! > at)
+  const next =
+    own.find((node) => items(node).length === 1) ??
+    own[0] ??
+    later ??
+    open[0] ??
+    document.getElementById('stories')
   next?.focus()
 }
 
@@ -182,14 +192,14 @@ function yesNo(w: Wizard, item: Item, kind: string): Child[] {
   ]
 }
 
-const group = (w: Wizard, item: Item, name: string, ...children: Child[]) =>
+const group = (w: Wizard, items: Item[], name: string, ...children: Child[]) =>
   el(
     'div',
     {
       class: 'box question',
       role: 'group',
       'aria-label': name,
-      'data-item': w.items.indexOf(item),
+      'data-items': items.map((item) => w.items.indexOf(item)).join(' '),
       tabindex: -1,
     },
     el('b', {}, name),
@@ -216,7 +226,7 @@ export function question(w: Wizard, item: Item): HTMLElement {
   }
   return group(
     w,
-    item,
+    [item],
     nameOf(w, item),
     el('small', {}, detailsOf(item)),
     !!item.role && !kind && el('p', {}, 'This device no longer fits its role. Choose again.'),
@@ -237,7 +247,7 @@ export function choice(w: Wizard, items: Item[], assigned: Item): HTMLElement {
   }
   return group(
     w,
-    items[0]!,
+    items,
     'Choose one device',
     el('p', {}, `These devices have the same role. ${describe(assigned)}`),
     ...items.map((item) =>

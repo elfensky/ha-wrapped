@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   air,
+  api,
   back,
   bell,
   button,
@@ -181,5 +182,34 @@ describe('devices with one role', () => {
     await settle()
     expect(labels('Room of Thing')).toHaveLength(2)
     expect(page()).not.toContain('Choose one device')
+  })
+})
+
+describe('the preview', () => {
+  const open = { ...air, area: null, selected: true }
+
+  it('does not lead back to Review while a save runs', async () => {
+    await mount([savedMeter, open], { ids: ['grid'] })
+    toPreview()
+    expect(button('Answer in Review').disabled).toBe(false)
+    api.saveSelection.mockReturnValue(new Promise(() => {}))
+    click('Save selection')
+    expect(button('Answer in Review').disabled).toBe(true)
+  })
+
+  it('does not say that nothing is stored when stories are stored', async () => {
+    await mount([savedMeter], { ids: ['grid'] })
+    toPreview()
+    expect(page()).not.toContain('Nothing is stored yet')
+    expect(page()).toContain('Your changes are not stored yet.')
+  })
+
+  it('says that nothing is stored before the first save', async () => {
+    await mount([bell])
+    field('Front bell').click()
+    toReview()
+    field('Front bell').click()
+    click('Preview week →')
+    expect(page()).toContain('Nothing is stored yet.')
   })
 })
