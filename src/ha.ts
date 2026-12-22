@@ -43,12 +43,13 @@ export type Source = {
    * rejects with the reason.
    *
    * `gone` gets the id of an entity that Home Assistant removed or does not have, before any state
-   * of another entity that takes the id.
+   * of another entity that takes the id. `at` is the time of the removal, or
+   * null when it is not known.
    */
   watch: (
     items: Item[],
     emit: (e: Observation) => void,
-    gone?: (entity: string) => void,
+    gone?: (entity: string, at: number | null) => void,
   ) => () => void
   /** Rejects when the connection is lost or slow. */
   ping: () => Promise<void>
@@ -274,7 +275,7 @@ function watch(ha: Connection, ...[items, emit, gone]: Parameters<Source['watch'
   const subscription = ha.subscribe({ event_type: 'state_changed' }, (event) => {
     const state = changeIn(event, selected)
     // At once, because the snapshot can already have another entity with this id.
-    if (state?.absent) tell(() => gone?.(state.id))
+    if (state?.absent) tell(() => gone?.(state.id, state.changed.epochMilliseconds))
     if (state && early) early.push(state)
     else if (state) apply(state)
   })
@@ -285,7 +286,7 @@ function watch(ha: Connection, ...[items, emit, gone]: Parameters<Source['watch'
     const states = rows.flatMap((row) => parseState(row) ?? [])
     const snapshot = new Map(states.map((s) => [s.id, s]))
     for (const id of new Set(items.map((i) => i.id))) {
-      if (!snapshot.has(id)) tell(() => gone?.(id))
+      if (!snapshot.has(id)) tell(() => gone?.(id, null))
       apply(snapshot.get(id) ?? missing(id, now))
     }
     // The snapshot already contains any change that is not newer than its own state.

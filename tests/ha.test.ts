@@ -291,13 +291,13 @@ describe('watch', () => {
     source.watch(
       [motion, bell],
       (e) => told.push(e.value),
-      (id) => told.push(id),
+      (id, at) => told.push([id, at]),
     )
     await settle()
     // The bell is absent from the snapshot, so an event about it can be lost.
-    expect(told).toEqual([motion.id, 'on', bell.id, null])
+    expect(told).toEqual([[motion.id, ms('08:10:00')], 'on', [bell.id, null], null])
     home.change(null, motion.id, '09:30:00')
-    expect(told.slice(4)).toEqual([motion.id, null])
+    expect(told.slice(4)).toEqual([[motion.id, ms('09:30:00')], null])
   })
 
   it('counts presses, but not the first state after the doorbell was unavailable', async () => {

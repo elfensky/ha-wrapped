@@ -75,7 +75,7 @@ type Change = { at: number; id: string; value: Value }
 type Watcher = {
   items: Item[]
   emit: (o: Observation) => void
-  gone?: (entity: string) => void
+  gone?: (entity: string, at: number | null) => void
 }
 
 /** A house with a recorder. It keeps the contract that `Source` documents. */
@@ -190,10 +190,10 @@ export class FakeHouse {
   }
 
   /** Home Assistant deletes the entity, so another one can take its id. */
-  remove(item: Item) {
+  remove(item: Item, time = this.clock.time) {
     for (const { items, gone } of [...this.watchers])
-      if (items.some((i) => i.id === item.id)) gone?.(item.id)
-    this.set(item, null)
+      if (items.some((i) => i.id === item.id)) gone?.(item.id, time)
+    this.set(item, null, time)
     // An event has its own time, because the time is a part of its id.
     this.clock.time++
   }
