@@ -272,6 +272,9 @@ describe('recap', () => {
       stories: [],
     })
     expect(await recap('week', '2026-12-02')).toMatchObject({ previous: null })
+    // The same day of the next week is still to come.
+    expect(await recap('week', '2026-12-18')).toMatchObject({ next: '2026-12-22' })
+    expect(await recap('month', '2026-11-30')).toMatchObject({ next: '2026-12-22' })
   })
 
   it('has no end before the first completed day', async () => {
@@ -310,12 +313,21 @@ describe('recap', () => {
     store().saveSelection([next], [bellId])
     const stories = async () => (await recap('week', '2026-12-14')).stories
     // Every stored day is from the bell before this one.
-    expect(await stories()).toMatchObject([{ id: bellId, source: '' }])
+    const earlier = { id: `${bellId}@1`, source: '' }
+    expect(await stories()).toMatchObject([earlier])
     store().put(fact(bellId, '2026-12-15', { mappingVersion: 2 }))
-    expect(await stories()).toMatchObject([
-      { id: bellId, source: 'New bell' },
-      { id: `${bellId}@1`, source: '' },
-    ])
+    expect(await stories()).toMatchObject([{ id: bellId, source: 'New bell' }, earlier])
+  })
+
+  it('takes the newest days of a removed story for its last setup', async () => {
+    await home([bellId], [storedBell], fact(bellId, '2026-12-07'))
+    store().put(fact(bellId, '2026-12-15', { mappingVersion: 2 }))
+    // This also starts a version, which can never have a day.
+    store().saveSelection([], [])
+    const ids = async (day: string) => (await recap('week', day)).stories.map((s) => s.id)
+    const quiet = 'quiet:Front bell'
+    expect(await ids('2026-12-14')).toEqual([bellId, quiet])
+    expect(await ids('2026-12-07')).toEqual([`${bellId}@1`, `${quiet}@1`])
   })
 
   it('names both devices of a story, and the last import', async () => {

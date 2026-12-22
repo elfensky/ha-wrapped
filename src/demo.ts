@@ -151,6 +151,7 @@ export function demoHome(): Home {
         factsFor(planOf(selection), day, readingsOf(selection.items, day)),
       ),
     removed: () => [],
+    newestVersions: () => new Map(),
     pause: () => {
       paused = true
     },

@@ -177,16 +177,17 @@ export function coverageOf(summary: Summary): string {
 
 /** Empty without a value. */
 export function comparisonOf(summary: Summary): string {
-  const { value, previous, unit } = summary
+  const { value, previous, previousEstimated, unit } = summary
   if (value === null) return ''
   if (previous === null)
     return isWhole(summary)
       ? 'No comparison. The period before has no full data for the same number of days.'
       : 'No comparison. It needs full data for these dates.'
   const change = round(value - previous)
-  if (!change) return 'About the same as on the same days before.'
+  const note = previousEstimated ? ' The number for those days is an estimate.' : ''
+  if (!change) return `About the same as on the same days before.${note}`
   const size = amount(Math.abs(change), unit === '%' ? 'points' : unit)
-  return `${size} ${change > 0 ? 'more' : 'less'} than the same days before.`
+  return `${size} ${change > 0 ? 'more' : 'less'} than the same days before.${note}`
 }
 
 /** The index of the only highest value among two or more complete bins, or -1. */

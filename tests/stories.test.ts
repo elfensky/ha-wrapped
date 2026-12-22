@@ -56,6 +56,7 @@ describe('summarize', () => {
       quality: 'observed',
       lastImport: '2026-12-21T03:15:00+01:00',
       previous: null,
+      previousEstimated: false,
       exact: true,
     })
   })
@@ -241,6 +242,14 @@ describe('summarize', () => {
     })
   })
 
+  it('keeps the label of an earlier setup when the window has no days of the present one', () => {
+    const earlier = fact('grid', '2026-12-14', 5)
+    const s = summary([earlier], { versions: { grid: 2 } })
+    expect([...s.keys()]).toEqual(['grid@1'])
+    expect(s.get('grid@1')?.title).toBe('Grid electricity (earlier setup, version 1)')
+    expect([...summary([earlier], { versions: { grid: 1 } }).keys()]).toEqual(['grid'])
+  })
+
   describe('previous', () => {
     const current = week.map((d) => fact('grid', d, 2))
     const before = Array.from({ length: 7 }, (_, i) =>
@@ -259,6 +268,16 @@ describe('summarize', () => {
       expect(previous(current, before.slice(1))).toBeNull()
       expect(previous(current, [partial, ...before.slice(1)])).toBeNull()
       expect(previous(current.slice(1), before)).toBeNull()
+    })
+
+    it('tells that the earlier window is an estimate, also in part', () => {
+      const isEstimated = (past: Fact[]) =>
+        summary(current, { previous: past }).get('grid')?.previousEstimated
+      const estimated = { ...before[0]!, quality: 'estimated' } as const
+      expect(isEstimated(before)).toBe(false)
+      expect(isEstimated([estimated, ...before.slice(1)])).toBe(true)
+      // Without a comparison there is nothing to tell.
+      expect(isEstimated([estimated])).toBe(false)
     })
 
     it('is null across mapping versions', () => {
