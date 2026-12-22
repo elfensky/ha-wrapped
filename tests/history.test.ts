@@ -57,7 +57,10 @@ describe('normalise', () => {
     expect(press(iso('09:00:00'), iso('08:00:00'))).toBe('press')
     expect(press(iso('09:00:00'))).toBe('available')
     expect(press(iso('09:00:00'), iso('09:00:00'))).toBe('available')
-    expect(press(iso('09:00:00'), 'unknown')).toBe('available')
+    // Without a press ever, the event has no time yet.
+    expect(press(iso('09:00:00'), 'unknown')).toBe('press')
+    expect(press(iso('09:00:00'), 'unavailable')).toBe('available')
+    expect(press('on', 'unknown')).toBe('available')
     expect(press('ringing', iso('08:00:00'))).toBeNull()
   })
 })
@@ -71,12 +74,12 @@ describe('history', () => {
 
   it('asks for all changes of the selected entities, with the token in a header only', async () => {
     const home = new FakeHome()
-    await read(home, [motion, item('sensor.co2', 'co2', 'ppm')])
+    await read(home, [motion, item('binary_sensor.door', 'flap')])
     expect(home.requests).toHaveLength(1)
     const { url: address, authorization } = home.requests[0]!
     expect(address.pathname).toBe('/api/history/period/2026-12-14T00:00:00.000Z')
     expect(Object.fromEntries(address.searchParams)).toEqual({
-      filter_entity_id: 'binary_sensor.hall,sensor.co2',
+      filter_entity_id: 'binary_sensor.hall,binary_sensor.door',
       end_time: '2026-12-15T00:00:00.000Z',
       no_attributes: '1',
     })
@@ -88,6 +91,7 @@ describe('history', () => {
   it('returns the initial state and each change in time order', async () => {
     const home = new FakeHome()
     const co2 = item('sensor.co2', 'co2', 'ppm')
+    const ppm = { unit_of_measurement: 'ppm' }
     home.rest = () =>
       Response.json([
         [
@@ -96,7 +100,7 @@ describe('history', () => {
           { state: 'off' },
           state(motion.id, 'off', '04:00:00'),
         ],
-        [state(co2.id, '500', '00:00:00'), state(co2.id, '700', '03:00:00')],
+        [state(co2.id, '500', '00:00:00', ppm), state(co2.id, '700', '03:00:00', ppm)],
         [state('light.private', 'on', '01:00:00')],
         'malformed',
       ])
@@ -146,6 +150,55 @@ describe('history', () => {
         ],
       ])
     expect((await read(home, [bell])).map((e) => e.value)).toEqual(['available', 'press'])
+  })
+
+  it.each([
+    ['unknown', ['press', 'press']],
+    ['unavailable', ['available', 'press']],
+  ])('after %s reads two presses as %j', async (first, expected) => {
+    const home = new FakeHome()
+    const bell = item('event.front', 'doorbell')
+    home.rest = () =>
+      Response.json([
+        [
+          state(bell.id, first, '00:00:00'),
+          state(bell.id, iso('10:00:00.000'), '10:00:00'),
+          state(bell.id, iso('11:00:00.000'), '11:00:00'),
+        ],
+      ])
+    expect((await read(home, [bell])).map((e) => e.value)).toEqual([null, ...expected])
+  })
+
+  const plug = item('sensor.washer', 'plug:washer', 'kW')
+  const inUnit = (value: string, time: string, unit?: string) =>
+    state(plug.id, value, time, unit ? { unit_of_measurement: unit } : {})
+
+  it('reads each old value with its own unit, not with the present one', async () => {
+    const home = new FakeHome()
+    const rows = [
+      inUnit('40', '00:00:00', 'W'),
+      inUnit('1.5', '02:00:00', 'kW'),
+      inUnit('7', '03:00:00', 'A'),
+      inUnit('8', '04:00:00'),
+    ]
+    home.rest = () => {
+      const isShort = home.requests.at(-1)!.url.searchParams.has('no_attributes')
+      return Response.json([isShort ? rows.map((row) => ({ ...row, attributes: {} })) : rows])
+    }
+    expect((await read(home, [plug])).map((e) => e.value)).toEqual([40, 1500, null, null])
+  })
+
+  it('asks for attributes only for the items that need a unit', async () => {
+    const home = new FakeHome()
+    await read(home, [motion, plug, item('sensor.co2', 'co2', 'ppm'), item('event.a', 'doorbell')])
+    const asked = home.requests.map(({ url: { searchParams: query } }) => [
+      query.get('filter_entity_id'),
+      query.has('no_attributes'),
+    ])
+    expect(asked).toEqual([
+      ['binary_sensor.hall,event.a', true],
+      ['sensor.washer,sensor.co2', false],
+    ])
   })
 
   const statistics = 'recorder/statistics_during_period'
