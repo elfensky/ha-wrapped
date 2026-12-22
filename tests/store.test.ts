@@ -1,0 +1,327 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Fact } from '../src/measure.ts'
+import { openStore, type Store } from '../src/store.ts'
+import {
+  bell,
+  dayOf,
+  desk,
+  dryer,
+  FakeClock,
+  factsOn,
+  meter,
+  sensor,
+  washer,
+  zone,
+} from './fake-source.ts'
+
+const air = sensor('sensor.air', 'co2:office', { unit: 'ppm' })
+const w = dayOf('2026-12-14')
+const fact = (more: Partial<Fact> = {}): Fact => ({
+  metric: 'presence:office',
+  date: '2026-12-14',
+  mappingVersion: 1,
+  numerator: 3600,
+  denominator: null,
+  validSeconds: 80_000,
+  expectedSeconds: 86_400,
+  quality: 'estimated',
+  ...more,
+})
+const live = (more: Partial<Fact> = {}) => fact({ quality: 'observed', ...more })
+
+let clock: FakeClock
+let db: Store
+let folder: string
+const versions = () => db.selection().versions
+
+beforeEach(() => {
+  clock = new FakeClock('2026-12-14T12:00')
+  db = openStore(':memory:', clock.now)
+  folder = mkdtempSync(join(tmpdir(), 'ha-wrapped-'))
+})
+afterEach(() => {
+  db.close()
+  rmSync(folder, { recursive: true })
+})
+
+describe('facts', () => {
+  it('returns plain facts of the window only', () => {
+    db.put(fact(), fact({ date: '2026-12-13' }), fact({ date: '2026-12-15' }))
+    expect(db.read(w)).toStrictEqual([fact()])
+    expect(db.read({ ...w, end: w.start })).toEqual([])
+  })
+
+  it('keeps versions, metrics and dates apart', () => {
+    const all = [fact(), fact({ mappingVersion: 2 }), fact({ metric: 'air:office' })]
+    db.put(...all)
+    expect(db.read(w)).toHaveLength(3)
+    expect(db.read(w)).toEqual(expect.arrayContaining(all))
+  })
+
+  it('replaces history only with history that measured at least as much', () => {
+    db.put(fact())
+    db.put(fact({ numerator: 1, validSeconds: 79_999 }))
+    db.put(fact({ numerator: null, validSeconds: 80_000, quality: 'missing' }))
+    expect(db.read(w)).toEqual([fact()])
+    db.put(fact({ numerator: 5 }))
+    expect(db.read(w)).toEqual([fact({ numerator: 5 })])
+  })
+
+  it('never replaces measured live time with history', () => {
+    db.addLive([live({ validSeconds: 60, expectedSeconds: 60 })], w.start)
+    db.put(fact())
+    expect(db.read(w)[0]).toMatchObject({ validSeconds: 60, quality: 'observed' })
+  })
+
+  it('fills a live day that measured nothing', () => {
+    const nothing = { numerator: null, validSeconds: 0, quality: 'missing' } as const
+    db.addLive([live(nothing)], w.start)
+    db.put(fact())
+    expect(db.read(w)).toEqual([fact()])
+    db.addLive([live({ ...nothing, expectedSeconds: 30 })], w.start)
+    expect(db.read(w)).toEqual([fact()])
+  })
+
+  it('sums live parts, with null as absent', () => {
+    const part = live({ numerator: 10, denominator: 20, validSeconds: 30, expectedSeconds: 40 })
+    const gap = live({
+      numerator: null,
+      denominator: null,
+      validSeconds: 0,
+      expectedSeconds: 5,
+      quality: 'missing',
+    })
+    db.addLive([gap], 1)
+    db.addLive([part], 2)
+    db.addLive([gap], 3)
+    db.addLive([{ ...part, quality: 'estimated' }], 4)
+    expect(db.read(w)).toEqual([
+      live({
+        numerator: 20,
+        denominator: 40,
+        validSeconds: 60,
+        expectedSeconds: 90,
+        quality: 'estimated',
+      }),
+    ])
+    expect(db.checkpoint()).toBe(4)
+  })
+
+  it('merges motion nights by maximum', () => {
+    const night = live({ metric: 'motionNights:hall', numerator: 1 })
+    db.addLive([night], 1)
+    db.addLive([night], 2)
+    db.addLive([{ ...night, numerator: 0 }], 3)
+    expect(db.read(w)[0]?.numerator).toBe(1)
+  })
+
+  it('writes the live facts and the checkpoint together, or neither', () => {
+    db.addLive([live()], 1)
+    const broken = live({ quality: 'invented' as 'observed', metric: 'air:office' })
+    expect(() => db.addLive([live(), broken], 2)).toThrow()
+    expect(db.read(w)).toEqual([live()])
+    expect(db.checkpoint()).toBe(1)
+  })
+
+  it('expires dates before a limit', () => {
+    db.put(fact({ date: '2016-12-13' }), fact({ date: '2016-12-14' }))
+    db.expire('2016-12-14')
+    expect(db.status().earliest).toBe('2016-12-14')
+  })
+})
+
+describe('selection', () => {
+  const ids = ['presence:office', 'air:office', 'grid', 'cycles:washer']
+  const items = [desk, air, meter, washer]
+  beforeEach(() => {
+    db.setZone(zone)
+    db.saveSelection(items, ids)
+  })
+
+  it('starts each scope at version 1, without a start date', () => {
+    const first = { version: 1, start: '' }
+    expect(versions()).toEqual({ ':office': first, grid: first, ':washer': first })
+  })
+
+  it('changes nothing on an unchanged save', () => {
+    const changed = vi.fn()
+    db.onChange(changed)
+    const before = db.selection()
+    db.saveSelection(items, ids)
+    expect(db.selection()).toEqual(before)
+    expect(changed).not.toHaveBeenCalled()
+  })
+
+  it('keeps the version for a new label and for a renamed entity', () => {
+    const renamed = { ...desk, id: 'binary_sensor.new_desk', label: 'New desk' }
+    db.saveSelection([renamed, air, meter, washer], ids)
+    expect(versions()[':office']?.version).toBe(1)
+    expect(db.selection().items[0]).toMatchObject({ id: renamed.id, label: 'New desk' })
+  })
+
+  it.each([
+    ['another source', [{ ...desk, id: 'binary_sensor.b', registryId: 'reg-b' }, air]],
+    ['a replacement with the same entity id', [{ ...desk, registryId: 'reg-b' }, air]],
+    ['a removed role', [air]],
+    ['a deselected role', [{ ...desk, selected: false }, air]],
+    [
+      'a second sensor for a role',
+      [
+        desk,
+        { ...desk, id: 'binary_sensor.b', registryId: 'reg-b', role: 'presence:office#b' },
+        air,
+      ],
+    ],
+  ])('starts a new version of only that scope for %s', (_name, office) => {
+    db.saveSelection([...office, meter, washer], ids)
+    expect(versions()).toMatchObject({
+      ':office': { version: 2, start: '2026-12-15' },
+      grid: { version: 1 },
+      ':washer': { version: 1 },
+    })
+  })
+
+  it('starts a new version for another profile and for a cycle state instead of a plug', () => {
+    const profile = { startWatts: 20, idleWatts: 5 }
+    db.saveSelection([desk, air, meter, { ...washer, profile }], ids)
+    expect(versions()[':washer']).toEqual({ version: 2, start: '2026-12-15' })
+    clock.time += 2 * 86_400_000
+    const cycle = { ...dryer, role: 'cycle:washer' }
+    db.saveSelection([desk, air, meter, { ...washer, profile }, cycle], ids)
+    expect(versions()[':washer']).toEqual({ version: 3, start: '2026-12-17' })
+    db.saveSelection([desk, air, meter, cycle], ids)
+    expect(versions()[':washer']?.version).toBe(3)
+  })
+
+  it('does not count a second change before midnight as another version', () => {
+    const other = { ...desk, id: 'binary_sensor.b', registryId: 'reg-b' }
+    db.saveSelection([other, air, meter, washer], ids)
+    db.saveSelection(items, ids)
+    expect(versions()[':office']).toEqual({ version: 2, start: '2026-12-15' })
+  })
+
+  it('keeps the version when a role is new to its scope or a story is deselected', () => {
+    const motion = sensor('binary_sensor.motion', 'motion:office')
+    db.saveSelection([...items, motion, bell], [...ids, 'motionNights:office', 'doorbell'])
+    db.saveSelection([...items, motion, bell], ['grid'])
+    expect(Object.values(versions()).map((v) => v.version)).toEqual([1, 1, 1, 1])
+  })
+
+  it('keeps one version for unscoped roles that share a story', () => {
+    const [co2, presence] = [
+      { ...air, role: 'co2' },
+      { ...desk, role: 'presence' },
+    ]
+    db.saveSelection([...items, co2, presence], [...ids, 'airGap'])
+    expect(Object.keys(versions())).toHaveLength(4)
+  })
+
+  it('stores only confirmed and selected items', () => {
+    const secret = sensor('binary_sensor.private', 'presence:private', { selected: false })
+    db.saveSelection([...items, secret, sensor('sensor.unassigned', null)], ids)
+    expect(db.selection().items.map((i) => i.id)).toEqual(items.map((i) => i.id))
+  })
+
+  it.each([
+    [[{ ...desk, role: 'solar' }], ['grid'], /role/],
+    [[{ ...meter, role: 'grid#b' }], ['grid'], /role/],
+    [[{ ...desk, role: 'presence:office@2' }], ['grid'], /role/],
+    [[desk, { ...air, role: desk.role! }], ['presence:office'], /share/],
+    [[desk], ['invented'], /story/],
+    [[desk], ['constructor'], /story/],
+  ])('refuses %j with %j and keeps the old selection', (bad, stories, message) => {
+    const before = db.selection()
+    expect(() => db.saveSelection(bad, stories)).toThrow(message)
+    expect(db.selection()).toEqual(before)
+  })
+})
+
+describe('owner actions', () => {
+  const metrics = () => db.read(w).map((f) => f.metric)
+  const flap = sensor('binary_sensor.flap', 'flap')
+
+  it.each([
+    ['doorbell', ['doorbell', 'quiet'], ['doorbell', 'grid']],
+    ['quiet', ['doorbell', 'quiet'], ['doorbell', 'grid']],
+    ['doorbell', ['doorbell'], ['grid']],
+    ['grid', ['grid', 'gridNight'], ['doorbell', 'grid']],
+    ['grid', ['grid'], ['doorbell']],
+  ])('deleting %s from %j leaves the facts of %j', (id, ids, left) => {
+    db.saveSelection([bell, meter, flap], ids)
+    db.put(fact({ metric: 'doorbell' }), fact({ metric: 'grid' }))
+    db.deleteStory(id)
+    expect(metrics()).toEqual(left)
+    expect(db.selection().ids).toEqual(ids.filter((i) => i !== id))
+  })
+
+  it('deletes every version of a story, and nothing of another room', () => {
+    db.put(fact(), fact({ mappingVersion: 2 }), fact({ metric: 'presence:hall' }))
+    db.deleteStory('presence:office')
+    expect(metrics()).toEqual(['presence:hall'])
+    expect(() => db.deleteStory('invented')).toThrow(/story/)
+  })
+
+  it('keeps a pause and the selection in the file', () => {
+    const path = join(folder, 'a.db')
+    const first = openStore(path, clock.now)
+    first.saveSelection([desk], ['presence:office'])
+    first.pause()
+    first.close()
+    const second = openStore(path, clock.now)
+    expect(second.status().state).toBe('paused')
+    second.resume()
+    expect(second.status().state).toBe('offline')
+    expect(second.selection().items).toHaveLength(1)
+    second.close()
+  })
+
+  it('leaves no deleted data readable in the file', () => {
+    const path = join(folder, 'b.db')
+    const file = openStore(path, clock.now)
+    const secret = sensor('binary_sensor.secretentity', 'presence:secretroom', {
+      label: 'Secretlabel',
+    })
+    file.saveSelection([secret], ['presence:secretroom'])
+    const dates = Array.from({ length: 300 }, (_, i) =>
+      Temporal.PlainDate.from('2025-01-01').add({ days: i }).toString(),
+    )
+    file.put(...dates.map((date) => fact({ metric: 'presence:secretroom', date })))
+    const has = (word: string) => readFileSync(path, 'latin1').includes(word)
+    expect(has('2025-05-05')).toBe(true)
+    file.deleteStory('presence:secretroom')
+    expect(has('2025-')).toBe(false)
+    expect(has('Secretlabel')).toBe(true)
+    file.reset()
+    expect(['secretroom', 'secretentity', 'Secretlabel'].filter(has)).toEqual([])
+    expect(file.status()).toMatchObject({ state: 'idle', earliest: null })
+    file.close()
+  })
+})
+
+it('refuses a database of a newer version, and leaves it alone', () => {
+  const path = join(folder, 'c.db')
+  openStore(path).close()
+  const bytes = readFileSync(path)
+  // The schema version is a big-endian number at byte 60 of the file.
+  expect(bytes.readUInt32BE(60)).toBe(1)
+  bytes.writeUInt32BE(2, 60)
+  const newer = join(folder, 'd.db')
+  writeFileSync(newer, bytes)
+  expect(() => openStore(newer)).toThrow(/newer/)
+  expect(readFileSync(newer)).toEqual(bytes)
+})
+
+it('shows an empty store as idle', () => {
+  expect(db.status()).toEqual({
+    state: 'idle',
+    lastCheck: null,
+    lastImport: null,
+    earliest: null,
+    failedDates: [],
+    review: [],
+  })
+  expect(factsOn(db, '2026-12-14')).toEqual({})
+})
