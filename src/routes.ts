@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Recap, Setup } from '../web/api.ts'
 import { baseOf, withoutStream } from './catalogue.ts'
 import { previewRequest, suggest, type RequestPreview } from './discovery.ts'
@@ -294,9 +295,10 @@ export function routesOf(home: Home): Map<string, Route> {
 
   const approve = (body: Record<string, unknown>) => {
     const kept = pending
+    if (!kept || !isDeepStrictEqual(body, kept))
+      throw new Refusal(409, 'This request is not valid any more. Review the request again.')
     // Before the send, so that one approval is one request.
     pending = null
-    if (!kept) throw new Refusal(409, 'This request is not valid any more. Prepare it again.')
     return suggest(kept, body as RequestPreview)
   }
 

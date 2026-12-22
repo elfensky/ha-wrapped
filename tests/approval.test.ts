@@ -82,18 +82,20 @@ describe('an approval', () => {
     expect(received).toHaveLength(1)
   })
 
-  it('of anything but the preview sends nothing, and ends the preview', async () => {
+  it('of anything but the preview sends nothing, and keeps the preview', async () => {
     const request = await preview()
     const altered = { ...request, instructions: `${request.instructions} And the address.` }
-    expect((await post('/api/suggest', altered)).json).toEqual(request.matches)
-    expect((await post('/api/suggest', request)).status).toBe(409)
+    expect((await post('/api/suggest', altered)).status).toBe(409)
+    expect((await post('/api/suggest', {})).status).toBe(409)
     expect(received).toEqual([])
+    expect((await post('/api/suggest', request)).status).toBe(200)
+    expect(received).toHaveLength(1)
   })
 
   it('of a preview that a newer one replaced sends nothing', async () => {
     const first = await preview('First')
     await preview('Second')
-    expect((await post('/api/suggest', first)).json).toEqual(first.matches)
+    expect((await post('/api/suggest', first)).status).toBe(409)
     expect(received).toEqual([])
   })
 

@@ -16,6 +16,7 @@ import {
   contact,
   plug,
   field,
+  labels,
   idea,
   meter,
   mount,
@@ -70,11 +71,40 @@ describe('AI consent', () => {
     expect(button('Send').disabled).toBe(true)
     approve()
     click('Send')
-    expect(button('Send').disabled).toBe(true)
     await settle()
     expect(api.suggest).toHaveBeenCalledOnce()
     expect(api.suggest.mock.calls[0]![0]).toBe(request)
+  })
+
+  it.each<[string, () => Promise<Match[]>]>([
+    ['an answer', async () => [idea('Look at the peaks')]],
+    ['a failed call', () => Promise.reject(new Error('No answer'))],
+  ])('needs a new review for the next request after %s', async (_, reply) => {
+    await mount([savedMeter])
+    api.suggest.mockImplementation(reply)
+    await previewed()
+    approve()
+    click('Send')
+    const unavailable = () => {
+      expect(labels('I approve')).toEqual([])
+      expect(buttons('Send')).toEqual([])
+      expect(page()).toMatch(/was sent.+review the request again/)
+    }
+    unavailable()
+    await settle()
+    unavailable()
+    back()
+    toDiscovery()
+    unavailable()
+    click('Review request')
+    await settle()
+    expect(page()).not.toMatch(/was sent/)
     expect(field('I approve').checked).toBe(false)
+    expect(button('Send').disabled).toBe(true)
+    approve()
+    click('Send')
+    await settle()
+    expect(api.suggest).toHaveBeenCalledTimes(2)
   })
 
   it('offers four prompts and own text', async () => {
@@ -102,7 +132,7 @@ describe('AI consent', () => {
     expect(field('Or ask your own question').value).toBe('')
   })
 
-  it.each<[string, () => void]>([
+  const changes: [string, () => void][] = [
     ['the provider', () => choose('Provider', 'Second model')],
     ['the prompt', () => click('What about my cat?')],
     ['the own text', () => type('Or ask your own question', 'x')],
@@ -130,17 +160,37 @@ describe('AI consent', () => {
         field('Try AI discovery').click()
       },
     ],
-  ])('clears the request, the approval and the answer after a change of %s', async (_, change) => {
+  ]
+  const openHome = () => {
     const open = [roomless, contact].map((item) => ({ ...item, selected: true }))
-    await mount([savedMeter, ...open], { providers: [provider, secondProvider] })
-    await answered(idea('An older idea'))
-    approve()
-    expect(button('Send').disabled).toBe(false)
-    change()
-    expect(button('Send').disabled).toBe(true)
-    expect(root.querySelector('pre')).toBeNull()
-    expect(page()).not.toContain('An older idea')
-  })
+    return mount([savedMeter, ...open], { providers: [provider, secondProvider] })
+  }
+
+  it.each(changes)(
+    'clears the request and the approval after a change of %s',
+    async (_, change) => {
+      await openHome()
+      await previewed()
+      approve()
+      expect(button('Send').disabled).toBe(false)
+      change()
+      expect(button('Send').disabled).toBe(true)
+      expect(root.querySelector('pre')).toBeNull()
+    },
+  )
+
+  it.each(changes)(
+    'clears a sent request and its answer after a change of %s',
+    async (_, change) => {
+      await openHome()
+      await answered(idea('An older idea'))
+      expect(page()).toContain('An older idea')
+      change()
+      expect(button('Send').disabled).toBe(true)
+      expect(root.querySelector('pre')).toBeNull()
+      expect(page()).not.toMatch(/An older idea|was sent/)
+    },
+  )
 
   it('keeps the request while the owner only looks at another step', async () => {
     await mount([savedMeter])
@@ -234,7 +284,7 @@ describe('AI consent', () => {
   it('says that the offline list stays when no answer is usable', async () => {
     await mount([savedMeter])
     await answered({ ...idea('The local reason'), suggested: undefined })
-    expect(page()).toMatch(/no usable answer.+offline list/)
+    expect(page()).toMatch(/no usable answer in time.+offline list/)
     expect(root.querySelector('.reason')).toBeNull()
   })
 
@@ -269,26 +319,8 @@ describe('AI consent', () => {
     click('Send')
     await settle()
     expect(alertText()).toContain('No answer')
-    expect(button('Send').disabled).toBe(true)
-    approve()
-    click('Send')
-    await settle()
-    expect(api.suggest).toHaveBeenCalledTimes(2)
-  })
-
-  it('takes no approval and sends nothing while a request runs', async () => {
-    await mount([savedMeter])
-    const late = Promise.withResolvers<Match[]>()
-    api.suggest.mockReturnValue(late.promise)
-    await previewed()
-    expect(field('I approve').disabled).toBe(false)
-    approve()
-    click('Send')
-    expect(field('I approve').disabled).toBe(true)
-    expect(button('Send').disabled).toBe(true)
-    late.resolve([])
-    await settle()
-    expect(field('I approve').disabled).toBe(false)
+    expect(alertText()).toContain('review the request again')
+    expect(field('Or ask your own question').value).toBe('Mine')
   })
 
   it('neither uses nor announces an answer that arrives after the save', async () => {

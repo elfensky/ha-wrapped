@@ -44,7 +44,7 @@ async function ask<T>(w: Wizard, busy: string, call: () => Promise<T>, use: (rep
 function review(w: Wizard) {
   const { ai } = w
   if (ai.busy) return
-  Object.assign(ai, { request: null, approved: false, answer: null })
+  Object.assign(ai, { request: null, approved: false, sent: false, answer: null })
   const question = ai.custom.trim() || ai.prompt
   const call = () => w.api.previewRequest(selectedItems(w), question, ai.provider)
   void ask(w, 'Preparing the request…', call, (request) => {
@@ -56,10 +56,8 @@ function review(w: Wizard) {
 function send(w: Wizard) {
   const { ai } = w
   const { request, approved } = ai
-  if (!request || !approved || ai.busy) return
-  // One approval is good for one request.
-  ai.approved = false
-  ai.answer = null
+  if (!request || !approved || ai.sent || ai.busy) return
+  ai.sent = true
   const call = () => w.api.suggest(request)
   void ask(w, 'Waiting for the AI Task…', call, (answer) => {
     ai.answer = answer
@@ -99,7 +97,7 @@ function answerBox(w: Wizard): HTMLElement | null {
     { class: 'box answer' },
     el('h2', { tabindex: -1 }, 'Answer of the AI Task'),
     !suggested.length &&
-      el('p', {}, 'The AI Task gave no usable answer. Your offline list is kept.'),
+      el('p', {}, 'The AI Task gave no usable answer in time. Your offline list is kept.'),
     ...found.map(({ match, reason }) =>
       storyRow(w, match, reason, match.status === 'confirm' && el('p', {}, match.reason)),
     ),
@@ -132,7 +130,6 @@ function request(w: Wizard): Child[] {
     'approve',
     'I approve exactly this request. Send it once.',
   )
-  approval.querySelector('input')!.disabled = !!ai.busy
   return [
     button('Review request', () => review(w), {
       class: 'choice',
@@ -141,17 +138,27 @@ function request(w: Wizard): Child[] {
     }),
     !ai.provider && el('p', { class: 'hint' }, 'Choose a provider first.'),
     ai.request && requestBox(w, ai.request),
-    ai.request && approval,
-    button('Send', () => send(w), {
-      class: 'primary',
-      id: 'send',
-      disabled: !ai.request || !ai.approved,
-    }),
+    ...(ai.sent
+      ? [
+          el(
+            'p',
+            { class: 'hint' },
+            'This request was sent. To ask again, review the request again.',
+          ),
+        ]
+      : [
+          ai.request && approval,
+          button('Send', () => send(w), {
+            class: 'primary',
+            id: 'send',
+            disabled: !ai.request || !ai.approved,
+          }),
+        ]),
     ai.busy && el('p', { tabindex: -1 }, ai.busy),
     ai.problem &&
       alertBox(
         ai.problem,
-        el('p', {}, 'Your choices are kept. To try again, review or approve the request again.'),
+        el('p', {}, 'Your choices are kept. To try again, review the request again.'),
       ),
     answerBox(w),
   ]

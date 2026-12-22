@@ -37,6 +37,7 @@ const initial = (api: Api, setup: Setup): State => ({
     custom: '',
     request: null,
     approved: false,
+    sent: false,
     answer: null,
     busy: '',
     problem: '',
