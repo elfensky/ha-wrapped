@@ -269,7 +269,8 @@ const grid: Reducer = (streams, { w, dayStart, nightEnd, dayEnd, night, nightSec
     const increment = open ? 0 : to - from
     measured.push(range)
     total += increment
-    if (long && a.at < nightEnd && end > nightEnd) continue
+    // An hour of Home Assistant can cross a border of the night, because zones exist with half hours.
+    if (a.at < dayStart || (a.at < nightEnd && end > nightEnd)) continue
     attributable.push(range)
     shareTotal += increment
     if (end <= nightEnd) nightTotal += increment

@@ -199,6 +199,28 @@ describe('electricity', () => {
     expect(reduce(events, {}, '2026-12-13').get('grid')).toMatchObject(missing)
   })
 
+  it('leaves an hour over a border of the night out of the share, in a half-hour zone', () => {
+    const start = Temporal.ZonedDateTime.from('2026-12-14T00:00[Asia/Kolkata]').epochMilliseconds
+    // The hours of Home Assistant are those of UTC, so here they start at half past.
+    const first = start - 0.5 * HOUR * 1000
+    let total = 0
+    const events = Array.from({ length: 26 }, (_, hour) => {
+      // The hours that end at 00:30 and at 05:30 use more than the others.
+      total += hour === 1 || hour === 6 ? 100 : 1
+      return { at: first + hour * HOUR * 1000, role: 'grid', value: total, id: `hour-${hour}` }
+    })
+    const w: Window = { start, end: start + DAY * 1000, zone: 'Asia/Kolkata', period: 'day' }
+    const [grid, night] = reduceDay(w, events)
+    expect(grid).toMatchObject({ metric: 'grid', numerator: 222, validSeconds: DAY })
+    expect(night).toMatchObject({
+      metric: 'gridNight',
+      numerator: 4,
+      denominator: 22,
+      validSeconds: 4 * HOUR,
+      expectedSeconds: 5 * HOUR,
+    })
+  })
+
   it('keeps a long interval over 05:00 in the total but not in the night share', () => {
     const facts = reduce([
       obs('grid', '00:00', 10),
