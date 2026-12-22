@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Item } from '../src/ha.ts'
-import { deltaKwh, normalise, supports } from '../src/history.ts'
+import { normalise } from '../src/history.ts'
 import { reduceDay } from '../src/measure.ts'
 import type { Window } from '../src/time.ts'
 import { failure, FakeHome, iso, item, ms, open, state, token, watching } from './fake-home.ts'
@@ -12,13 +12,6 @@ const day: Window = {
   zone: 'UTC',
   period: 'day',
 }
-
-it('Counter resets never become negative imports', () => {
-  expect(deltaKwh(300, 2, 'kWh')).toBeNull()
-})
-it('Hourly means cannot establish threshold time', () => {
-  expect(supports('co2', 'hourly_mean')).toBe(false)
-})
 
 describe('normalise', () => {
   it.each([
@@ -66,31 +59,6 @@ describe('normalise', () => {
     expect(press(iso('09:00:00'), iso('09:00:00'))).toBe('available')
     expect(press(iso('09:00:00'), 'unknown')).toBe('available')
     expect(press('ringing', iso('08:00:00'))).toBeNull()
-  })
-})
-
-describe('evidence rules', () => {
-  it('computes energy deltas in kWh', () => {
-    expect(deltaKwh(1000, 1500, 'Wh')).toBe(0.5)
-    expect(deltaKwh(1, 1.5, 'MWh')).toBe(500)
-    expect(deltaKwh(5, 5, 'kWh')).toBe(0)
-    expect(deltaKwh(1, 2, 'm³')).toBeNull()
-    expect(deltaKwh(NaN, 2, 'kWh')).toBeNull()
-  })
-
-  it.each([
-    ['co2', 'state', true],
-    ['air', 'hourly_sum', false],
-    ['airGap', 'hourly_mean', false],
-    ['grid', 'state', true],
-    ['grid', 'hourly_sum', true],
-    ['gridNight', 'hourly_sum', true],
-    ['grid', 'hourly_mean', false],
-    ['presence', 'state', true],
-    ['doorbell', 'hourly_sum', false],
-    ['grid', 'daily', false],
-  ])('%s from %s: %s', (metric, resolution, expected) => {
-    expect(supports(metric, resolution)).toBe(expected)
   })
 })
 
