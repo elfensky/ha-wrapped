@@ -449,6 +449,7 @@ describe('grid', () => {
       reply.resolve()
       await settle()
       expect(house.requests).toEqual([])
+      expect(console.warn).not.toHaveBeenCalled()
       house.look = async () => {}
       db.resume()
       await clock.to('2026-12-15T03:17')
