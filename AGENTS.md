@@ -18,6 +18,8 @@ Illustrated calendar recaps for Home Assistant. One self-hosted, single-owner se
 |---|---|
 | `npm run check` | Verification gate: lint, format, type-check and tests. Run it before work counts as done. |
 | `npm test` | Tests only |
+| `npm run build` | Bundle into `dist/`. Fails when the code of a package enters it. |
+| `npm run smoke` | Runs the image with a synthetic home. Needs Docker, so CI runs it. |
 
 ## Repository rules
 
