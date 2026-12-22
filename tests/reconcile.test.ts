@@ -284,7 +284,7 @@ describe('history', () => {
     house.past(desk, { '2026-12-10T09:00': 'on' })
     house.past(bell, { '2026-12-10T09:00': 'press' })
     house.failing = (w) => {
-      if (w.start === at('2026-12-12T00:00')) db.deleteStory('presence:office')
+      if (w.start === at('2026-12-12T00:00')) db.deleteStories(['presence:office'])
       return false
     }
     await run()
@@ -343,7 +343,7 @@ describe('grid', () => {
     await run()
     await clock.to('2026-12-14T12:00')
     expect(factsOn(db, '2024-02-01').grid?.numerator).toBe(216)
-    for (const id of ids) db.deleteStory(id)
+    db.deleteStories(ids)
     db.saveSelection([meter], ids)
     await clock.to('2026-12-14T12:01')
     expect(db.status().earliest).toBe('2024-06-01')

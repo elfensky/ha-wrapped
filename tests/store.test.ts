@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Database } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Fact } from '../src/measure.ts'
 import { openStore, type Store } from '../src/store.ts'
@@ -278,16 +279,58 @@ describe('owner actions', () => {
   ])('deleting %s from %j leaves the facts of %j', (id, ids, left) => {
     db.saveSelection([bell, meter, flap], ids)
     db.put(fact({ metric: 'doorbell' }), fact({ metric: 'grid' }))
-    db.deleteStory(id)
+    db.deleteStories([id])
     expect(metrics()).toEqual(left)
     expect(db.selection().ids).toEqual(ids.filter((i) => i !== id))
   })
 
   it('deletes every version of a story, and nothing of another room', () => {
     db.put(fact(), fact({ mappingVersion: 2 }), fact({ metric: 'presence:hall' }))
-    db.deleteStory('presence:office')
+    db.deleteStories(['presence:office'])
     expect(metrics()).toEqual(['presence:hall'])
-    expect(() => db.deleteStory('invented')).toThrow(/story/)
+    expect(() => db.deleteStories(['invented'])).toThrow(/story/)
+  })
+
+  it('deletes several stories together, or none of them', () => {
+    const path = join(folder, 'e.db')
+    const file = openStore(path, clock.now)
+    file.saveSelection([meter, bell], ['grid', 'gridNight', 'doorbell'])
+    file.put(...['doorbell', 'grid', 'gridNight'].map((metric) => fact({ metric })))
+    const before = [file.selection(), file.read(w)]
+    const other = new Database(path)
+    other.exec(`CREATE TRIGGER fail BEFORE DELETE ON facts WHEN old.metric = 'grid'
+      BEGIN SELECT RAISE(ABORT, 'The disk failed'); END`)
+    const changed = vi.fn()
+    file.onChange(changed)
+    // The facts of gridNight are deleted first, and must return.
+    expect(() => file.deleteStories(['gridNight', 'grid'])).toThrow('The disk failed')
+    expect([file.selection(), file.read(w)]).toEqual(before)
+    expect(changed).not.toHaveBeenCalled()
+    other.exec('DROP TRIGGER fail')
+    other.close()
+    file.deleteStories(['gridNight', 'grid'])
+    expect(file.read(w).map((f) => f.metric)).toEqual(['doorbell'])
+    expect(file.selection().ids).toEqual(['doorbell'])
+    expect(changed).toHaveBeenCalledOnce()
+    file.close()
+  })
+
+  it.each<[stored: string[], ids: string[], removed: string[]]>([
+    [['grid', 'gridNight'], [], ['grid', 'gridNight']],
+    [['grid', 'gridNight'], ['grid'], ['gridNight']],
+    [['grid', 'gridNight'], ['gridNight'], []],
+    [['grid'], [], ['grid']],
+    [['gridNight'], [], []],
+    [['doorbell:Front'], [], ['doorbell:Front', 'quiet:Front']],
+    [['doorbell:Front'], ['quiet:Front'], []],
+    [['airGap.occupied:Office', 'airGap.clear:Office'], ['air:Office'], ['airGap:Office']],
+    [['airGap.occupied:Office', 'airGap.clear:Hall'], [], []],
+    [[], ['grid'], []],
+  ])('with facts of %j and the stories %j has the removed stories %j', (stored, ids, removed) => {
+    db.saveSelection([], ids)
+    // The dates and the version do not matter.
+    db.put(...stored.map((metric) => fact({ metric, date: '2019-01-01', mappingVersion: 3 })))
+    expect(db.removed()).toEqual(removed)
   })
 
   it('forgets a wrong choice when its facts are gone', () => {
@@ -296,9 +339,9 @@ describe('owner actions', () => {
     db.put(fact({ metric: 'grid' }), fact({ metric: 'doorbell' }))
     db.matchInventory({ mode: 'registry', items: [bell] })
     expect(db.status().review).toEqual([meter.id])
-    db.deleteStory('grid')
+    db.deleteStories(['grid'])
     expect(db.selection().items).toHaveLength(2)
-    db.deleteStory('gridNight')
+    db.deleteStories(['gridNight'])
     expect(db.selection()).toMatchObject({ items: [{ id: bell.id }], review: [] })
     expect(db.selection().versions).toEqual({ doorbell: { version: 1, start: '' } })
   })
@@ -309,8 +352,8 @@ describe('owner actions', () => {
     db.put(fact({ metric: 'air:office' }), fact({ metric: 'doorbell' }))
     // The air story is deselected, and the doorbell removed. The facts of both stay.
     db.saveSelection([desk, air, flap], ['presence:office', 'flap'])
-    db.deleteStory('presence:office')
-    db.deleteStory('flap')
+    db.deleteStories(['presence:office'])
+    db.deleteStories(['flap'])
     expect(db.selection().items.map((i) => i.id)).toEqual([air.id])
     expect(db.selection().versions).toEqual({
       'presence:office': { version: 1, start: '' },
@@ -356,7 +399,7 @@ describe('owner actions', () => {
     file.put(...dates.map((date) => fact({ metric: 'presence:secretroom', date })))
     const has = (word: string) => readFileSync(path, 'latin1').includes(word)
     expect(has('2025-05-05')).toBe(true)
-    file.deleteStory('presence:secretroom')
+    file.deleteStories(['presence:secretroom'])
     expect(has('2025-')).toBe(false)
     const words = ['secretroom', 'secretentity', 'Secretlabel']
     expect(words.filter(has)).toEqual([])

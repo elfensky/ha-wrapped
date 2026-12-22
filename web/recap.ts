@@ -1,7 +1,6 @@
 import type { Period } from '../src/time.ts'
 import type { Api, Recap } from './api.ts'
 import { button, el, swap, type Child } from './dom.ts'
-import { dateText } from './format.ts'
 import { controls } from './owner.ts'
 import { currentOf, entriesOf, tell, type Entry, type Page, type View } from './page.ts'
 import { alertBox, hero } from './parts.ts'
@@ -35,7 +34,7 @@ export const opening = (problem: string, retry: () => void) =>
 
 /** Shows another view. A question or a note of the owner controls belongs to the earlier one. */
 function go(p: Page, view: View) {
-  Object.assign(p, { confirm: null, failure: '', note: '' })
+  Object.assign(p, { confirm: null, failure: '', deleted: [] })
   // Today is empty, so that a page that stays open overnight finds the new day.
   void p.load(view.anchor >= p.recap!.today ? { ...view, anchor: '' } : view)
 }
@@ -70,7 +69,7 @@ const announce = (p: Page, recap: Recap, entry: Entry) =>
 
 function picker(p: Page, recap: Recap, entries: Entry[], current: Entry): HTMLElement {
   const pick = (entry: Entry) => {
-    Object.assign(p, { selected: entry.id, bin: -1, confirm: null, failure: '', note: '' })
+    Object.assign(p, { selected: entry.id, bin: -1, confirm: null, failure: '', deleted: [] })
     p.draw()
     announce(p, recap, entry)
   }
@@ -87,14 +86,10 @@ function picker(p: Page, recap: Recap, entries: Entry[], current: Entry): HTMLEl
   )
 }
 
-/** Without any story in this period. Stored days of removed stories can be in another one. */
-function empty(p: Page, { status, demo }: Recap): Child[] {
-  const { earliest } = status
-  const about = earliest
-    ? `Stored days exist since ${dateText(earliest)}. Go to another period to see them, or choose stories in the setup.`
-    : 'Choose your stories in the setup.'
+/** Without any story, so also without stored days of a removed one. */
+function empty(p: Page, { demo }: Recap): Child[] {
   return [
-    hero('No story is selected.', about, 'electricity'),
+    hero('No story is selected.', 'Choose your stories in the setup.', 'electricity'),
     !!p.setup &&
       !demo &&
       el(
@@ -171,7 +166,7 @@ export function mountRecap(root: HTMLElement, api: Api, setup?: () => void): voi
     confirm: null,
     busy: false,
     failure: '',
-    note: '',
+    deleted: [],
     draw: () => swap(stage, ...view(p)),
     say: (text) => {
       status.textContent = text

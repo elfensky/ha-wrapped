@@ -38,8 +38,8 @@ export type Page = {
   busy: boolean
   /** Why the last action failed, or empty. */
   failure: string
-  /** What the last deletion did, or empty. */
-  note: string
+  /** The stories of the last deletion, or empty. */
+  deleted: string[]
   draw: () => void
   say: (text: string) => void
   /** Goes to another view. */
@@ -49,9 +49,9 @@ export type Page = {
 }
 
 /** The summaries in the order of the reply. Then the stories without one, also the selected one. */
-export function entriesOf({ stories, ids }: Recap, selected: string): Entry[] {
+export function entriesOf({ stories, ids, removed }: Recap, selected: string): Entry[] {
   const entries: Entry[] = stories.map((s) => ({ id: s.id, title: s.title, summary: s }))
-  for (const id of selected ? [...ids, baseOf(selected)] : ids)
+  for (const id of [...ids, ...removed, ...(selected ? [baseOf(selected)] : [])])
     if (!entries.some((e) => e.id === id)) entries.push({ id, title: titleOf(id), summary: null })
   return entries
 }
