@@ -81,15 +81,18 @@ function gap(days: Slot[]) {
   return round(occupied.numerator / occupied.denominator - clear.numerator / clear.denominator)
 }
 
-function streak(days: Slot[]) {
-  if (!used(days).length) return null
+/** The longest run of zeros. A null breaks it, because missing evidence is not silence. */
+export function streak(counts: (number | null)[]): number {
   let [longest, current] = [0, 0]
-  for (const day of days) {
-    current = day?.main.numerator === 0 ? current + 1 : 0
+  for (const count of counts) {
+    current = count === 0 ? current + 1 : 0
     longest = Math.max(longest, current)
   }
   return longest
 }
+
+const quiet = (days: Slot[]) =>
+  used(days).length ? streak(days.map((day) => day?.main.numerator ?? null)) : null
 
 const stories: Story[] = [
   { id: 'presence', title: 'Presence', suffix: ' presence', unit: 'h', value: sum(3600) },
@@ -138,7 +141,7 @@ const stories: Story[] = [
     fact: 'doorbell',
     wholeDays: true,
     observed: true,
-    value: streak,
+    value: quiet,
   },
   { id: 'flap', title: 'Pet flap', suffix: '', unit: 'openings', value: sum() },
   {
