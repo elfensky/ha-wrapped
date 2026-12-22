@@ -87,12 +87,25 @@ body.reading {
   font-size: clamp(15px, 1.35vw, 19px);
   max-width: 65ch;
 }
+.day-shape svg g {
+  cursor: pointer;
+}
 .day-shape svg {
   display: block;
   width: 100%;
   text-anchor: middle;
   fill: var(--ink);
   font-weight: 700;
+}
+.day-shape label,
+.day-shape [role='status'] {
+  display: block;
+  margin-top: 10px;
+  font-weight: 650;
+}
+.day-shape select {
+  width: auto;
+  padding: 7px;
 }
 .timing h2 {
   font-size: clamp(23px, 2.1vw, 34px);

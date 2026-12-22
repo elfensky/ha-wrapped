@@ -58,7 +58,7 @@ test('both peak windows apply on Sunday when weekends are enabled', () => {
   expect(peaks).toEqual([6, 7, 8, 9, 10, 17, 18, 19, 20, 21])
 })
 
-test('recorder requests only the selected kWh changes for each complete local month', async () => {
+test('recorder requests only the selected cumulative kWh readings for each complete local month', async () => {
   const home = new FakeHome()
   home.replies[command] = () => ({})
   const source = await open(home)
@@ -70,15 +70,18 @@ test('recorder requests only the selected kWh changes for each complete local mo
     expect(request).toMatchObject({
       type: command,
       period: 'hour',
-      types: ['change'],
+      types: ['sum'],
       units: { energy: 'kWh' },
       statistic_ids: ['sensor.grid', 'sensor.lamp', 'sensor.fan'],
     })
-    if (i) expect(request.start_time).toBe(requests[i - 1]!.end_time)
+    if (i)
+      expect(Date.parse(request.start_time as string)).toBe(
+        Date.parse(requests[i - 1]!.end_time as string) - 3_600_000,
+      )
   }
-  expect(requests[0]!.start_time).toBe('2025-11-30T23:00:00.000Z')
+  expect(requests[0]!.start_time).toBe('2025-11-30T22:00:00.000Z')
   expect(requests[3]).toMatchObject({
-    start_time: '2026-02-28T23:00:00.000Z',
+    start_time: '2026-02-28T22:00:00.000Z',
     end_time: '2026-03-31T22:00:00.000Z',
   })
   expect(requests[11]!.end_time).toBe('2026-11-30T23:00:00.000Z')
@@ -86,27 +89,33 @@ test('recorder requests only the selected kWh changes for each complete local mo
   expect(hours.every((h) => h.grid === null && h.meters.every((v) => v === null))).toBe(true)
 })
 
-function reading(utc: string, change: unknown) {
+function reading(utc: string, sum: unknown) {
   const start = Date.parse(utc)
-  return { start, end: start + 3_600_000, change }
+  return { start, end: start + 3_600_000, sum }
 }
 
 test('repeated local hours keep distinct readings and only their own month supplies each value', async () => {
   const home = new FakeHome()
+  const prior = '2026-10-24T23:00Z'
   const early = '2026-10-25T00:00Z'
   const late = '2026-10-25T01:00Z'
   const boundary = '2026-10-31T23:00Z'
   home.replies[command] = ({ start_time }) => {
-    if (start_time === '2026-09-30T22:00:00.000Z')
+    if (start_time === '2026-09-30T21:00:00.000Z')
       return {
-        'sensor.grid': [reading(late, 1.5), reading(early, 0), reading(boundary, 300)],
-        'sensor.fan': [reading(early, 0.1)],
-        'sensor.lamp': [reading(late, 0.2)],
+        'sensor.grid': [
+          reading(late, 1.5),
+          reading(early, 0),
+          reading(prior, 0),
+          reading(boundary, 300),
+        ],
+        'sensor.fan': [reading(prior, 0), reading(early, 0.1)],
+        'sensor.lamp': [reading(early, 0), reading(late, 0.2)],
         'sensor.other': [reading(late, 90)],
       }
-    if (start_time === '2026-10-31T23:00:00.000Z')
+    if (start_time === '2026-10-31T22:00:00.000Z')
       return {
-        'sensor.grid': [reading(boundary, 2)],
+        'sensor.grid': [reading('2026-10-31T22:00Z', 2), reading(boundary, 4)],
       }
     return {}
   }
@@ -138,7 +147,7 @@ test('recorder hours keep their UTC start even where local midnight falls betwee
   const home = new FakeHome()
   home.replies.get_config = () => ({ location_name: 'Fictional home', time_zone: 'Asia/Kolkata' })
   home.replies[command] = () => ({
-    'sensor.grid': [reading('2025-11-30T18:00Z', 3), reading('2025-11-30T19:00Z', 1)],
+    'sensor.grid': [reading('2025-11-30T18:00Z', 3), reading('2025-11-30T19:00Z', 4)],
   })
   const source = await open(home)
   const hours = await readHours(source, config, '2026-12-01')
@@ -159,20 +168,44 @@ test.each([[[token]], [{ 'sensor.grid': { reason: token } }]])(
   },
 )
 
+test('never prices a multi-hour increase in the first hour after a gap', async () => {
+  const home = new FakeHome()
+  home.replies[command] = () => ({
+    'sensor.grid': [
+      reading('2025-11-30T22:00Z', 3),
+      reading('2025-11-30T23:00Z', 4),
+      reading('2025-12-01T01:00Z', 9),
+      reading('2025-12-01T02:00Z', 11),
+    ],
+  })
+  const source = await open(home)
+  const hours = await readHours(source, config, '2026-12-01')
+  source.close()
+  expect(hours.slice(0, 4).map((h) => h.grid)).toEqual([1, null, null, 2])
+})
+
 test('invalid or duplicate readings leave gaps only in the affected series', async () => {
   const home = new FakeHome()
   const first = '2025-11-30T23:00Z'
   const second = '2025-12-01T00:00Z'
   const third = '2025-12-01T01:00Z'
   home.replies[command] = () => ({
-    'sensor.grid': [null, reading(first, -1), reading(second, null), reading(third, 0)],
+    'sensor.grid': [
+      null,
+      reading('2025-11-30T22:00Z', 2),
+      reading(first, 1),
+      reading(second, null),
+      reading(third, 2),
+    ],
     'sensor.lamp': [
+      reading('2025-11-30T22:00Z', 0),
       reading(first, 1),
       reading(first, 2),
       reading(second, '1'),
       reading(third, 0.3),
     ],
     'sensor.fan': [
+      reading('2025-11-30T22:00Z', 0),
       reading(first, 0),
       { ...reading(second, 5), end: 0 },
       reading(third, null),
@@ -185,6 +218,6 @@ test('invalid or duplicate readings leave gaps only in the affected series', asy
   expect(hours.slice(0, 3).map((h) => [h.grid, ...h.meters])).toEqual([
     [null, null, 0],
     [null, null, null],
-    [0, 0.3, null],
+    [null, null, null],
   ])
 })

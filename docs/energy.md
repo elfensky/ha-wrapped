@@ -24,15 +24,26 @@ The standalone service accepts an optional JSON file. Store it outside the check
 }
 ```
 
+For example, add this override to the Compose files for a connected home. Ensure the container user can read the file.
+
+```yaml
+services:
+  wrapped:
+    environment:
+      ENERGY_FILE: /run/config/energy.json
+    volumes:
+      - ./secrets/energy.json:/run/config/energy.json:ro
+```
+
 Include up to 64 meters. The day price applies from the start hour up to the end hour, in local time. The second band is optional. Set `weekdaysOnly` to true for the night price on weekends. All prices are euros per kWh.
 
-The service reads the last 12 complete calendar months on demand. It caches hourly changes in memory for up to one hour. Pausing collection disables these reports. Days that overlap a recorded pause stay blank. The file remains separate from the recap database. Anyone with access to the app can view the reports and change or delete recap data.
+The service reads the last 12 complete calendar months on demand. Each hourly change needs two consecutive totals. The service requests an extra starting total for each month and skips the first hour after a gap. It assigns each UTC hour to its local start time. In zones with fractional UTC offsets, an hour can cross a price or month boundary. It caches hourly changes in memory for up to one hour. Pausing collection disables these reports. Days that overlap a recorded pause stay blank. The file remains separate from the recap database. Anyone with access to the app can view the reports and change or delete recap data.
 
 ## Add solar estimates
 
 Add a `solar` object with a `source` label, optional HTTPS `link`, integer `watts` per panel, `exportRate` and `profile`. The profile contains 12 arrays from January to December. Each array has 24 numbers from midnight to 23:00. Each number is the mean kWh produced by 1 kWp during that local hour in that month. Convert the source timestamps to the home time zone before averaging.
 
-Use grid import as a proxy for demand only in a home without existing generation or storage. The model repeats a typical solar day for each month. Actual clouds, shading and short bursts of use can change the result. A battery with panels charges from solar surplus only. A battery alone buys cheap electricity when the price difference covers the loss. Both use 90% round-trip efficiency and a power limit of half the usable capacity per hour, up to 5 kW. A missing grid hour resets storage.
+Use grid import as a proxy for demand only in a home without existing generation or storage. The model repeats a typical solar day for each month. Actual clouds, shading and short bursts of use can change the result. A battery with panels charges from solar surplus only, even when immediate export would earn more. A battery alone buys cheap electricity when the price difference covers the loss. Both use 90% round-trip efficiency and a power limit of half the usable capacity per hour, up to 5 kW. A missing grid hour resets storage.
 
 All scenarios apply the configured prices to measured hours. They exclude fixed fees, installation costs, battery wear and historical price changes. Compare the savings with an installation quote separately.
 

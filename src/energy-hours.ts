@@ -19,17 +19,25 @@ function changes(rows: unknown) {
   if (!Array.isArray(rows)) throw new Error('Home Assistant sent an unexpected statistics series')
   for (const row of rows) {
     if (!isRecord(row)) continue
-    const { start, end, change } = row
+    const { start, end, sum } = row
     if (typeof start !== 'number') continue
     const valid =
       !values.has(start) &&
       (end === undefined || end === start + HOUR) &&
-      typeof change === 'number' &&
-      Number.isFinite(change) &&
-      change >= 0
-    values.set(start, valid ? change : null)
+      typeof sum === 'number' &&
+      Number.isFinite(sum)
+    values.set(start, valid ? sum : null)
   }
-  return values
+  // A recorder change may span an outage. Only adjacent sums identify an hourly load.
+  return new Map(
+    Array.from(values, ([at, value]) => {
+      const before = values.get(at - HOUR)
+      return [
+        at,
+        before == null || value === null || value < before ? null : value - before,
+      ] as const
+    }),
+  )
 }
 
 function monthHours(
@@ -77,13 +85,13 @@ export async function readHours(
   today: string,
   check: () => void = () => {},
 ): Promise<Hour[]> {
-  if (!source.energyChanges) throw new Error('Hourly energy statistics are unavailable')
+  if (!source.energySums) throw new Error('Hourly energy statistics are unavailable')
   const { zone } = source.info
   const ids = [config.grid, ...config.meters.map((meter) => meter.id)]
   const hours: Hour[] = []
   for (const { start, end } of months(today, zone)) {
     check()
-    const reply = await source.energyChanges(ids, start, end)
+    const reply = await source.energySums(ids, start - HOUR, end)
     if (!isRecord(reply)) throw new Error('Home Assistant sent an unexpected statistics reply')
     hours.push(...monthHours(config, zone, start, end, reply))
   }

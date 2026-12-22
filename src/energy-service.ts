@@ -2,7 +2,7 @@ import { costsOf } from './costs.ts'
 import { patternsOf } from './patterns.ts'
 import { emptyHours, readHours } from './energy-hours.ts'
 import type { EnergyConfig, Hour } from './energy-types.ts'
-import type { Source } from './ha.ts'
+import { WrongToken, type Source } from './ha.ts'
 import { Refusal } from './routes.ts'
 import { solarReport, type SolarOptions } from './solar.ts'
 import { planOf, type Store } from './store.ts'
@@ -107,6 +107,11 @@ export function energyReports(config: EnergyConfig, store: Store, open: () => Pr
         const data = load(today, version, zone).catch((error: unknown) => {
           if (cache?.data === data) cache = undefined
           if (error instanceof Refusal) throw error
+          if (error instanceof WrongToken)
+            throw new Refusal(
+              502,
+              'Home Assistant rejected the access token. Check the token, then restart this service.',
+            )
           throw new Refusal(
             502,
             'Home Assistant could not supply the hourly energy history. Try again.',
