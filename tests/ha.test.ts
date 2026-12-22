@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { connect } from '../src/ha.ts'
+import { connect, WrongToken } from '../src/ha.ts'
 import {
   failure,
   FakeHome,
@@ -70,6 +70,7 @@ describe('connection', () => {
     const home = new FakeHome()
     home.acceptedToken = 'another-fictional-token'
     expect(await failure(open(home))).toBe('Home Assistant rejected the access token')
+    await expect(open(home)).rejects.toBeInstanceOf(WrongToken)
   })
 
   it.each([

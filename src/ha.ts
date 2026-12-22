@@ -63,6 +63,9 @@ const PATIENT = 60_000
 /** Home Assistant answered, but does not give this data. */
 class Refused extends Error {}
 
+/** The owner must act, because no later try can succeed. */
+export class WrongToken extends Error {}
+
 function connection(url: string, token: string, transport: Transport) {
   const socket = new transport.WebSocket(url)
   const pending = new Map<number, PromiseWithResolvers<unknown> & { type: string }>()
@@ -115,7 +118,7 @@ function connection(url: string, token: string, transport: Transport) {
       case 'auth_ok':
         return ready.resolve()
       case 'auth_invalid':
-        return end(new Error('Home Assistant rejected the access token'))
+        return end(new WrongToken('Home Assistant rejected the access token'))
       case 'event':
         return listeners.get(id)?.(message.event)
       case 'pong':
