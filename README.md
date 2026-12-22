@@ -128,17 +128,24 @@ docker compose run --rm -T wrapped tar -C /data -cf - . > backup/ha-wrapped.tar
 docker compose start
 ```
 
-To restore, check the backup first:
-
-```sh
-tar -tf backup/ha-wrapped.tar ./ha-wrapped.db
-```
-
-The command must print `./ha-wrapped.db` and no error. If it does not, stop here, because the next step deletes the present data. Then stop the service and replace the data:
+To restore, stop the service and replace the data:
 
 ```sh
 docker compose stop
-docker compose run --rm -T wrapped sh -c 'rm -f /data/* && tar -C /data -xf -' < backup/ha-wrapped.tar
+docker compose run --rm -T wrapped sh -ec '
+  trap "rm -rf /data/restore" EXIT
+  rm -rf /data/restore
+  mkdir /data/restore
+  tar -C /data/restore -xf -
+  test -s /data/restore/ha-wrapped.db
+  rm -f /data/ha-wrapped.db-*
+  mv /data/restore/ha-wrapped.db* /data
+' < backup/ha-wrapped.tar
+```
+
+This unpacks the complete backup beside the present data first. If it fails, for example because the backup is incomplete, the present data stays as it was. Then start the service again:
+
+```sh
 docker compose up --detach
 ```
 

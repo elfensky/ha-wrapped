@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import console from 'node:console'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -93,6 +93,11 @@ const fill = `
   db.exec('COMMIT')
   db.close()`
 
+// The command of the owner itself, so that the two cannot differ.
+const [, restore] =
+  /wrapped sh -ec '([^']+)' < backup/.exec(readFileSync('README.md', 'utf8')) ?? []
+assert.ok(restore, 'README.md has no command for a restore')
+
 async function tryHome() {
   home(start)
   await connectHome(BASE)
@@ -106,8 +111,21 @@ async function tryHome() {
   stop()
   const run = ['run', '--rm', '-T', 'wrapped']
   const backup = home([...run, 'tar', '-C', '/data', '-cf', '-', '.'])
+  const stored = () =>
+    home([...run, 'sh', '-ec', 'ls -A /data; sha256sum /data/ha-wrapped.db']).toString()
+  const before = stored()
+  const broken = { half: backup.subarray(0, backup.length / 2), text: 'No archive' }
+  for (const [name, archive] of Object.entries(broken)) {
+    assert.throws(() => home([...run, 'sh', '-ec', restore], archive), name)
+    assert.equal(stored(), before, name)
+  }
+  home([...start, 'wrapped'])
+  await readHome(BASE)
+  console.log('A broken backup changes nothing.')
+
+  stop()
   home(['down', '--volumes'])
-  home([...run, 'sh', '-c', 'rm -f /data/* && tar -C /data -xf -'], backup)
+  home([...run, 'sh', '-ec', restore], backup)
   home([...start, 'wrapped'])
   await readHome(BASE)
   console.log('A restore into a new volume keeps the selection and the recap.')
