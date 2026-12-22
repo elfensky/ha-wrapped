@@ -223,7 +223,7 @@ describe('the app behind ingress', () => {
     await api.reset()
   })
 
-  it('keeps the selection and the recap after an upgrade', async () => {
+  it('keeps the selection and the recap after a restart with the same database', async () => {
     const { home, start, base } = await install()
     try {
       await connectHome(base)
