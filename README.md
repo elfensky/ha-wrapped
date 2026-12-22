@@ -178,6 +178,7 @@ Appliances and doorbells:
 Electricity:
 
 - A meter without long-term statistics in Home Assistant gives no story.
+- In a time zone with a half or a quarter of an hour, the overnight share can stay blank, because the hours of Home Assistant do not start at 00:00 and 05:00 there.
 - HA Wrapped reads one grid meter. With separate meters for a day and a night tariff, first make one total in Home Assistant.
 
 Rooms and days:
