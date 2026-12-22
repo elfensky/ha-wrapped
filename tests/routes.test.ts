@@ -105,6 +105,22 @@ describe('inventory', () => {
     expect(house.connections).toEqual([{ alive: false }, { alive: false }])
   })
 
+  it('can store another time zone than the live collection has, which then starts again', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: at(NOW) })
+    await boot('standalone')
+    await save([chosen(bell)], [bellId])
+    await vi.waitFor(() => expect(store().connected).toBe(true))
+    const live = house.connection
+    house.zone = 'Asia/Tokyo'
+    await inventory()
+    // The connection of the collector still has the zone of its start.
+    expect([store().zone(), live.alive]).toEqual(['Asia/Tokyo', true])
+    vi.advanceTimersByTime(30_000)
+    await vi.waitFor(() => expect(live.alive).toBe(false))
+    await vi.waitFor(() => expect(store().connected).toBe(true))
+    expect(store().zone()).toBe('Asia/Tokyo')
+  })
+
   it('follows a renamed device, and asks about a lost one, in the items and the status', async () => {
     await boot('standalone')
     await save([chosen(desk), chosen(bell)], ['presence:Office', bellId])

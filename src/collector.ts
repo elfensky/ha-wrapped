@@ -336,6 +336,8 @@ export async function start(
       expire()
       if (!db.active()) return end()
       ticks++
+      // The wizard can store a new zone, and a session dates by the one of its start.
+      if (session && session.source.info.zone !== db.zone()) end()
       await session?.check(ticks % SEARCH === 0).catch(fail)
       if (!session && needed()) await connect()
       // The import runs beside the checks, because it can take long.
