@@ -6,7 +6,8 @@ export type Summary = {
   title: string
   value: number | null
   unit: string
-  bins: { label: string; value: number | null }[]
+  /** A bin is complete when the story fully covers each of its days. */
+  bins: { label: string; value: number | null; complete: boolean }[]
   /** Percentage of the expected time that was measured and used. */
   coverage: number
   source: string
@@ -28,7 +29,7 @@ export type SummarizeOptions = {
 type Day = { date: string; start: number; end: number }
 
 /** The facts of one local day, or null when the story cannot use that day. */
-type Slot = { main: Fact; other?: Fact } | null
+type Slot = { main: Fact; other?: Fact; complete: boolean } | null
 
 type Story = {
   id: string
@@ -41,13 +42,14 @@ type Story = {
   fact?: string
   /** A second fact that every used day needs. */
   other?: string
-  /** A share of the night in `other`. Its coverage is that of the whole day. */
+  /** The main fact spans only midnight to 05:00. */
   night?: true
-  usable?: (main: Fact) => boolean
+  /** Uses only days on which every fact is complete. */
+  wholeDays?: true
+  /** Uses only observed days, never estimates. */
+  observed?: true
   value: (days: Slot[]) => number | null
 }
-
-const complete = (f: Fact) => f.validSeconds >= f.expectedSeconds
 
 const used = (days: Slot[]) => days.filter((d) => d !== null)
 
@@ -96,6 +98,7 @@ const stories: Story[] = [
     title: 'Motion nights',
     suffix: ' motion nights',
     unit: 'nights',
+    night: true,
     value: sum(),
   },
   {
@@ -112,7 +115,7 @@ const stories: Story[] = [
     unit: '%',
     other: 'grid',
     night: true,
-    usable: complete,
+    wholeDays: true,
     value: share,
   },
   { id: 'air', title: 'Air', suffix: ' air', unit: '%', value: share },
@@ -133,7 +136,8 @@ const stories: Story[] = [
     suffix: ' quiet days',
     unit: 'days',
     fact: 'doorbell',
-    usable: (f) => complete(f) && f.quality === 'observed',
+    wholeDays: true,
+    observed: true,
     value: streak,
   },
   { id: 'flap', title: 'Pet flap', suffix: '', unit: 'openings', value: sum() },
@@ -144,7 +148,7 @@ const stories: Story[] = [
     unit: '%',
     other: 'flap',
     night: true,
-    usable: complete,
+    wholeDays: true,
     value: share,
   },
 ]
@@ -202,24 +206,34 @@ function evidence(
   const mains = series(story.fact ?? story.id)
   const others = story.other ? series(story.other) : undefined
   let [valid, expected] = [0, 0]
-  let whole = true
   const slots = days.map(({ date, start, end }): Slot => {
     const main = mains?.get(date)
     const other = others?.get(date)
-    const measured = story.night ? other : main
-    const span = story.id === 'motionNights' ? midnightToNightEnd(date, zone) : (end - start) / 1000
-    expected += measured?.expectedSeconds ?? span
-    const ready = main && main.numerator !== null && (story.usable?.(main) ?? true)
-    if (!ready || !measured || (story.other && !other)) {
-      whole = false
-      return null
-    }
-    valid += measured.validSeconds
-    whole &&= complete(main) && complete(measured)
-    return { main, other }
+    const daySpan = (end - start) / 1000
+    const mainSpan = story.night ? midnightToNightEnd(date, zone) : daySpan
+    const mainExpected = expectedOf(main, mainSpan)
+    const otherExpected = expectedOf(other, daySpan)
+    // A night share divides by the whole day, so the whole day is its evidence.
+    const byDay = story.night && story.other
+    expected += byDay ? otherExpected : mainExpected
+    if (!main || main.numerator === null || (story.other && !other)) return null
+    const complete =
+      main.validSeconds >= mainExpected && (!other || other.validSeconds >= otherExpected)
+    if (story.wholeDays && !complete) return null
+    if (story.observed && main.quality !== 'observed') return null
+    valid += (byDay && other ? other : main).validSeconds
+    return { main, other, complete }
   })
-  return { slots, whole, coverage: percent(valid, expected) ?? 0 }
+  return {
+    slots,
+    whole: slots.every((slot) => slot?.complete),
+    coverage: percent(valid, expected) ?? 0,
+  }
 }
+
+/** A fact of a part of the day still leaves the rest of its span unmeasured. */
+const expectedOf = (fact: Fact | undefined, span: number) =>
+  Math.max(fact?.expectedSeconds ?? 0, span)
 
 const midnightToNightEnd = (date: string, zone: string) =>
   (nightEndOf(date, zone) - midnight(Temporal.PlainDate.from(date), zone)) / 1000
@@ -271,10 +285,14 @@ export function summarize(
           title: i ? `${title} (earlier setup, version ${version})` : title,
           value: story.value(slots),
           unit: story.unit,
-          bins: groups.map(({ label, includes }) => ({
-            label,
-            value: story.value(slots.filter((_, day) => includes(days[day]))),
-          })),
+          bins: groups.map(({ label, includes }) => {
+            const inBin = slots.filter((_, day) => includes(days[day]))
+            return {
+              label,
+              value: story.value(inBin),
+              complete: inBin.every((slot) => slot?.complete),
+            }
+          }),
           coverage,
           source: options.sources?.[metric] ?? '',
           quality: qualityOf(slots),

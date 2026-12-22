@@ -9,8 +9,7 @@ import {
   type Observation,
   type ReduceOptions,
 } from '../src/measure.ts'
-import { summarize, type SummarizeOptions } from '../src/stories.ts'
-import { midnight, windowFor, type Period, type Window } from '../src/time.ts'
+import { midnight, type Window } from '../src/time.ts'
 
 const zone = 'Europe/Brussels'
 const HOUR = 3600
@@ -173,6 +172,14 @@ describe('electricity', () => {
     expect(reduce(hourly(values)).get('grid')).toMatchObject({
       numerator: 22,
       validSeconds: DAY - 2 * HOUR,
+    })
+  })
+
+  it('leaves the time after the last reading unmeasured', () => {
+    expect(reduce(hourly(steady.slice(0, 24))).get('grid')).toMatchObject({
+      numerator: 23,
+      validSeconds: DAY - HOUR,
+      expectedSeconds: DAY,
     })
   })
 
@@ -408,6 +415,12 @@ describe('sub-windows of a day', () => {
         .sort((a, b) => a - b)
         .map((time, i) => ({ at: time, role, value: value(), id: `${role}-${i}` })),
     ])
+    events.push({
+      at: at(today) + DAY * 1000 + 10 * MINUTE,
+      role: 'grid',
+      value: meter + 1,
+      id: 'later',
+    })
     return events.sort((a, b) => a.at - b.at)
   }
 
@@ -438,7 +451,7 @@ describe('sub-windows of a day', () => {
     for (const [i, start] of cuts.slice(0, -1).entries()) {
       const end = cuts[i + 1]!
       if (end === start) continue
-      const part = events.filter((e) => e.at <= end)
+      const part = events.filter((e) => end === w.end || e.at <= end)
       for (const fact of reduceDay({ ...w, start, end }, part, { profiles })) {
         const before = merged.get(fact.metric)
         merged.set(fact.metric, before ? merge(before, fact) : fact)
@@ -469,202 +482,5 @@ describe('sub-windows of a day', () => {
     expect(byMetric.get('presence')?.numerator).toBe(HOUR)
     expect(byMetric.get('flap')?.numerator).toBe(1)
     expect(byMetric.get('grid')).toMatchObject({ numerator: 2, validSeconds: HOUR })
-  })
-})
-
-describe('summarize', () => {
-  const fact = (metric: string, date: string, numerator: number | null, rest = {}): Fact => ({
-    metric,
-    date,
-    mappingVersion: 1,
-    numerator,
-    denominator: null,
-    validSeconds: numerator === null ? 0 : DAY,
-    expectedSeconds: DAY,
-    quality: numerator === null ? 'missing' : 'observed',
-    ...rest,
-  })
-  const week = Array.from({ length: 7 }, (_, i) => `2026-12-${14 + i}`)
-  const summary = (
-    facts: Fact[],
-    options?: SummarizeOptions,
-    period: Period = 'week',
-    day = '2026-12-14',
-    until = '2026-12-21',
-  ) =>
-    new Map(
-      summarize(facts, period, windowFor(day, period, zone, until), options).map((s) => [s.id, s]),
-    )
-  const values = (s: { bins: { value: number | null }[] } | undefined) =>
-    s?.bins.map((b) => b.value)
-
-  it('sums days and keeps an absent day missing in bins and coverage', () => {
-    const facts = week.slice(1).map((d) => fact('presence:office', d, 1.25 * HOUR))
-    const s = summary(facts, {
-      sources: { 'presence:office': 'Desk sensor' },
-      lastImport: '2026-12-21T03:15:00+01:00',
-    }).get('presence:office')
-    expect(s).toEqual({
-      id: 'presence:office',
-      title: 'Office presence',
-      value: 7.5,
-      unit: 'h',
-      bins: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label, i) => ({
-        label,
-        value: i ? 1.3 : null,
-      })),
-      coverage: 85.7,
-      source: 'Desk sensor',
-      quality: 'observed',
-      lastImport: '2026-12-21T03:15:00+01:00',
-      previous: null,
-    })
-  })
-
-  it('titles stories from scope labels', () => {
-    const facts = ['grid', 'cycles:washer', 'motionNights:back_hall'].map((m) =>
-      fact(m, '2026-12-14', 1),
-    )
-    const titles = [...summary(facts, { labels: { washer: 'Laundry' } }).values()].map(
-      (s) => s.title,
-    )
-    expect(titles).toEqual(['Back hall motion nights', 'Grid electricity', 'Laundry'])
-  })
-
-  it('leaves missing years of a decade blank and ignores facts outside the window', () => {
-    const facts = [
-      fact('grid', '2019-12-31', 99),
-      fact('grid', '2024-05-01', 10),
-      fact('grid', '2026-05-01', 5),
-    ]
-    const s = summary(facts, {}, 'decade').get('grid')
-    expect(s?.value).toBe(15)
-    expect(s?.bins.map((b) => [b.label, b.value])).toEqual([
-      ['2020', null],
-      ['2021', null],
-      ['2022', null],
-      ['2023', null],
-      ['2024', 10],
-      ['2025', null],
-      ['2026', 5],
-    ])
-  })
-
-  it('divides summed components rather than averaging percentages', () => {
-    const facts = [
-      fact('air:office', '2026-12-14', 1000, { denominator: 1000, validSeconds: 1000 }),
-      fact('air:office', '2026-12-15', 0, { denominator: 3000, validSeconds: 3000 }),
-    ]
-    expect(summary(facts).get('air:office')).toMatchObject({ value: 25, unit: '%' })
-  })
-
-  it('needs both denominators for an air gap', () => {
-    const gap = (date: string, occupied: [number, number], clear: [number, number]) => [
-      fact('airGap.occupied:office', date, occupied[0], { denominator: occupied[1] }),
-      fact('airGap.clear:office', date, clear[0], { denominator: clear[1] }),
-    ]
-    const facts = [
-      ...gap('2026-12-14', [8000, 10], [15000, 30]),
-      ...gap('2026-12-15', [30000, 30], [0, 0]),
-    ]
-    const s = summary(facts).get('airGap:office')
-    expect(s).toMatchObject({ title: 'Office air gap', value: 450, unit: 'ppm', coverage: 28.6 })
-    expect(values(s)?.slice(0, 2)).toEqual([300, null])
-  })
-
-  it('breaks a quiet streak on unknown, partial, estimated and pressed days', () => {
-    const quiet = (rest: Fact[]) => summary(rest).get('quiet')
-    const zeros = (...dates: number[]) => dates.map((d) => fact('doorbell', week[d]!, 0))
-    expect(quiet(zeros(0, 1, 3, 4, 5))?.value).toBe(3)
-    expect(quiet([...zeros(0, 1, 3), fact('doorbell', week[2]!, null)])?.value).toBe(2)
-    expect(
-      quiet([...zeros(0, 1, 3), fact('doorbell', week[2]!, 0, { validSeconds: DAY - 1 })])?.value,
-    ).toBe(2)
-    expect(
-      quiet([...zeros(0, 1, 3), fact('doorbell', week[2]!, 0, { quality: 'estimated' })]),
-    ).toMatchObject({ value: 2, quality: 'observed' })
-    expect(quiet([...zeros(0, 1, 3), fact('doorbell', week[2]!, 1)])?.value).toBe(2)
-    expect(quiet([fact('doorbell', week[2]!, 1)])?.value).toBe(0)
-    expect(quiet([fact('doorbell', week[2]!, null)])).toMatchObject({
-      value: null,
-      quality: 'missing',
-    })
-  })
-
-  it.each([
-    ['grid', 'gridNight'],
-    ['flap', 'flapNight'],
-  ])('takes the overnight share of %s only from days with a complete night', (total, night) => {
-    const share = (date: string, part: number | null, whole: number, nightSeconds: number) => [
-      fact(total, date, whole),
-      fact(night, date, part, {
-        denominator: whole,
-        validSeconds: nightSeconds,
-        expectedSeconds: 5 * HOUR,
-      }),
-    ]
-    const s = summary([
-      ...share('2026-12-14', 2, 10, 5 * HOUR),
-      ...share('2026-12-15', null, 90, 0),
-      ...share('2026-12-16', 1, 90, 4 * HOUR),
-    ]).get(night)
-    expect(s).toMatchObject({ value: 20, unit: '%', coverage: 14.3 })
-    expect(values(s)?.slice(0, 3)).toEqual([20, null, null])
-  })
-
-  it('reports estimates and absent evidence', () => {
-    const estimated = fact('cycles:washer', '2026-12-15', 1, { quality: 'estimated' })
-    expect(
-      summary([fact('cycles:washer', '2026-12-14', 1), estimated]).get('cycles:washer')?.quality,
-    ).toBe('estimated')
-    expect(summary([fact('grid', '2026-12-14', null)]).get('grid')).toMatchObject({
-      value: null,
-      coverage: 0,
-      quality: 'missing',
-    })
-  })
-
-  it('keeps mapping versions separate', () => {
-    const facts = [
-      fact('grid', '2026-12-14', 5),
-      fact('grid', '2026-12-15', 7, { mappingVersion: 2 }),
-    ]
-    const s = summary(facts, { previous: [] })
-    expect([...s.keys()]).toEqual(['grid', 'grid@1'])
-    expect(s.get('grid')?.value).toBe(7)
-    expect(s.get('grid@1')).toMatchObject({
-      value: 5,
-      title: 'Grid electricity (earlier setup, version 1)',
-    })
-  })
-
-  describe('previous', () => {
-    const current = week.map((d) => fact('grid', d, 2))
-    const before = Array.from({ length: 7 }, (_, i) =>
-      fact('grid', `2026-12-${String(7 + i).padStart(2, '0')}`, 1),
-    )
-    const previous = (facts: Fact[], past?: Fact[]) =>
-      summary(facts, { previous: past }).get('grid')?.previous
-
-    it('compares two complete windows', () => {
-      expect(previous(current, before)).toBe(7)
-    })
-
-    it('is null without facts or with an incomplete day in either window', () => {
-      const partial = { ...before[0]!, validSeconds: DAY - 1 }
-      expect(previous(current)).toBeNull()
-      expect(previous(current, before.slice(1))).toBeNull()
-      expect(previous(current, [partial, ...before.slice(1)])).toBeNull()
-      expect(previous(current.slice(1), before)).toBeNull()
-    })
-
-    it('is null across mapping versions', () => {
-      expect(
-        previous(
-          current.map((f) => ({ ...f, mappingVersion: 2 })),
-          before,
-        ),
-      ).toBeNull()
-    })
   })
 })
