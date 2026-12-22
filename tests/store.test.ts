@@ -412,6 +412,15 @@ describe('owner actions', () => {
   })
 })
 
+it('sorts in memory, because a read-only container has no temporary folder', () => {
+  const exec = vi.spyOn(Database.prototype, 'exec')
+  const own = openStore(':memory:')
+  const file = exec.mock.contexts.at(-1) as Database
+  expect(file.prepare('PRAGMA temp_store').get()).toEqual({ temp_store: 2 })
+  own.close()
+  exec.mockRestore()
+})
+
 it('refuses a database of a newer version, and leaves it alone', () => {
   const path = join(folder, 'c.db')
   openStore(path).close()
