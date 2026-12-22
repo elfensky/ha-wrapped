@@ -200,32 +200,71 @@ function pause({ store }: Home, { paused }: Record<string, unknown>): null {
 
 const idsOf = (value: unknown) => listOf(value, 'list of stories').map((id) => textOf(id, 'story'))
 
-/** The routes of one home by path. They keep the last inventory and the one pending AI request. */
-export function routesOf(home: Home): Map<string, Route> {
-  const { store } = home
+const outdated = () => new Refusal(409, 'The setup changed in the meantime. Try again.')
+
+/** Reads the home once for all requests that wait at the same time, and stores what it finds. */
+function reader({ look, store }: Home, found: () => void) {
   let known: Seen | null = null
   let looking: Promise<Seen> | null = null
-  let pending: RequestPreview | null = null
+  let resets = 0
 
-  const look = () =>
-    (looking ??= home
-      .look()
+  const read = (): Promise<Seen> => {
+    if (looking) return looking
+    const before = resets
+    const own: Promise<Seen> = look()
       .then((seen) => {
+        // A reset leaves nothing behind, so also not what an older read found.
+        if (resets !== before) throw outdated()
         store.setZone(seen.info.zone)
         store.matchInventory(seen.inventory)
-        // A request for the devices of before is no longer what the owner would send.
-        pending = null
         known = seen
+        found()
         return seen
       })
       .finally(() => {
-        looking = null
-      }))
+        if (looking === own) looking = null
+      })
+    looking = own
+    return own
+  }
+  return {
+    read,
+    /** The last result, or a first one. */
+    last: async () => known ?? (await read()),
+    forget: () => {
+      resets++
+      known = null
+      looking = null
+    },
+  }
+}
+
+/** The routes of one home by path. They keep the last inventory and the one pending AI request. */
+export function routesOf(home: Home): Map<string, Route> {
+  const { store } = home
+  let pending: RequestPreview | null = null
+  let changes = 0
+
+  // A request for the devices of before is no longer what the owner would send.
+  const { read, last, forget } = reader(home, () => {
+    pending = null
+  })
+  /** Before each change, so that nothing from before it can undo it or be sent. */
+  const outdate = () => {
+    pending = null
+    changes++
+  }
+  const unchanged = async <T>(wait: Promise<T>): Promise<T> => {
+    const before = changes
+    const result = await wait
+    if (changes !== before) throw outdated()
+    return result
+  }
 
   const itemsOf = async (value: unknown): Promise<Item[]> => {
     const list = listOf(value, 'list of devices')
     if (!list.length) return []
-    const { inventory } = known ?? (await look())
+    const { inventory } = await last()
     const own = prepare(inventory, store.selection())
     const items = list.map((item) => itemOf(item, own))
     const keys = items.map((i) => JSON.stringify([i.id, i.registryId]))
@@ -234,9 +273,9 @@ export function routesOf(home: Home): Map<string, Route> {
   }
 
   const preview = async (body: Record<string, unknown>) => {
-    const items = await itemsOf(body.items)
+    const items = await unchanged(itemsOf(body.items))
     const question = textOf(body.question, 'question')
-    const { inventory } = known ?? (await look())
+    const { inventory } = await unchanged(last())
     const provider = providersIn(inventory).find((p) => p.id === body.provider)
     if (!provider) throw new Refusal(400, 'Choose an AI Task of Home Assistant')
     pending = checked(() => previewRequest(items, question, provider.id))
@@ -253,13 +292,13 @@ export function routesOf(home: Home): Map<string, Route> {
 
   const select = async (body: Record<string, unknown>) => {
     const ids = idsOf(body.ids)
-    const items = await itemsOf(body.items)
+    const items = await unchanged(itemsOf(body.items))
     // The rules run without the store first, so that no error of the store reaches the page.
     let settled: [Item[], string[]] = [[], []]
     const { selection } = store
     const keep = (...kept: typeof settled) => void (settled = kept)
     checked(() => saveSelection({ selection, saveSelection: keep }, items, ids))
-    pending = null
+    outdate()
     store.saveSelection(...settled)
     return null
   }
@@ -268,7 +307,7 @@ export function routesOf(home: Home): Map<string, Route> {
     const ids = idsOf(body.ids)
     if (!ids.length) throw invalid('list of stories')
     checked(() => ids.forEach(needOf))
-    pending = null
+    outdate()
     store.deleteStories(ids)
     return null
   }
@@ -276,14 +315,14 @@ export function routesOf(home: Home): Map<string, Route> {
   const reset = ({ confirm }: Record<string, unknown>) => {
     if (confirm !== 'reset') throw new Refusal(400, 'Confirm that you want to delete everything')
     // The next save must read the time zone again.
-    known = null
-    pending = null
+    forget()
+    outdate()
     store.reset()
     return null
   }
 
   return new Map<string, Route>([
-    ['/api/inventory', { method: 'GET', answer: async () => setupOf(home, await look()) }],
+    ['/api/inventory', { method: 'GET', answer: async () => setupOf(home, await read()) }],
     ['/api/recap', { method: 'GET', answer: (query) => recapOf(home, query) }],
     ['/api/preview', { method: 'POST', answer: preview }],
     ['/api/suggest', { method: 'POST', answer: approve }],
