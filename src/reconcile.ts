@@ -7,6 +7,8 @@ import { localDate, midnight, type Window } from './time.ts'
 export const YEARS = 10
 /** Completed days that each import reads again, for late events. */
 const RECENT = 7
+/** Days in a row without any evidence that end the walk. */
+const EMPTY = 7
 /** Days per request of hourly statistics. */
 const CHUNK = 90
 /** A run that ends on a day can start on the day before. */
@@ -74,23 +76,21 @@ async function walk(task: Import, items: Confirmed[], grid: boolean): Promise<bo
     )
 
   let failures = 0
+  let empty = 0
   const last = oldest.until(today).days
   for (let back = 1, size; back <= last; back += size) {
     const recent = back <= RECENT
     size = grid ? (recent ? RECENT : CHUNK) : 1
     const days = Array.from({ length: Math.min(size, last - back + 1) }, (_, i) => dayOf(back + i))
-    const open = days.filter((w) => wanted(w, recent))
-    if (!open.length) continue
+    // The owner did not want a record of a date with a pause.
+    const open = days.filter((w) => !db.pausedIn(w) && wanted(w, recent))
+    if (!open.length) {
+      empty = 0
+      continue
+    }
+    let events: Observation[]
     try {
-      const events = await read(source, items, { ...open[0]!, start: open.at(-1)!.start })
-      if (!current()) return false
-      const facts = open
-        .flatMap((w) => factsFor(plan, w, events, !grid))
-        .filter((f) => f.numerator !== null)
-      db.put(...facts)
-      failures = 0
-      const empty = grid ? !facts.length : events.every((e) => e.value === null)
-      if (empty && !recent) return true
+      events = await read(source, items, { ...open[0]!, start: open.at(-1)!.start })
     } catch {
       const lost = await source.ping().then(
         () => false,
@@ -100,7 +100,18 @@ async function walk(task: Import, items: Confirmed[], grid: boolean): Promise<bo
       for (const w of open) failed.add(localDate(w.start, zone).toString())
       // Home Assistant is there, but does not serve history. Do not ask for ten years of days.
       if (++failures >= (grid ? 2 : RECENT)) return true
+      continue
     }
+    if (!current()) return false
+    const facts = open
+      .flatMap((w) => factsFor(plan, w, events, !grid))
+      .filter((f) => f.numerator !== null)
+    db.put(...facts)
+    failures = 0
+    const nothing = grid ? !facts.length : events.every((e) => e.value === null)
+    // A skipped day of the same request has evidence, or a pause.
+    empty = nothing && open.length === days.length ? empty + days.length : 0
+    if (empty >= EMPTY) return true
   }
   return true
 }
