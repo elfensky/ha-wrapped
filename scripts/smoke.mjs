@@ -1,5 +1,7 @@
 // Runs the image as README.md tells: the demo, then a synthetic home with a restart, a backup and a
 // restore. It needs Docker, Node and a free port 8080. It touches no other volume or secret.
+// Two things differ from README.md. The files come from -f, not from COMPOSE_FILE. The token file has
+// mode 644, not the owner 1000 and mode 400, because a change of the owner needs sudo.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import console from 'node:console'
@@ -8,19 +10,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { connectHome, readDemo, readHome, resetHome } from '../tests/journey.ts'
-import { TOKEN } from '../tests/synthetic-home.ts'
+import { healthOf, TOKEN } from '../tests/synthetic-home.ts'
 
 const BASE = 'http://127.0.0.1:8080'
 const folder = mkdtempSync(join(tmpdir(), 'wrapped-smoke-'))
 const token = join(folder, 'token')
 const extra = join(folder, 'smoke.yaml')
 writeFileSync(token, TOKEN)
-// The user of the container is not the owner of this file.
 chmodSync(token, 0o644)
 const fake = {
   build: '.',
   command: ['node', '/fake/synthetic-home.ts'],
-  healthcheck: { disable: true },
+  // Without a check, `up --wait` of Compose 2.38 fails. The intervals come from the image.
+  healthcheck: { test: ['CMD', ...healthOf(8123)] },
   volumes: ['./tests/synthetic-home.ts:/fake/synthetic-home.ts:ro'],
 }
 // JSON is YAML.

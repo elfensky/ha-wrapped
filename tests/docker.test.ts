@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { connectHome, readDemo, readHome, resetHome } from './journey.ts'
-import { startHome, TOKEN } from './synthetic-home.ts'
+import { healthOf, startHome, TOKEN } from './synthetic-home.ts'
 
 const read = (path: string) => readFileSync(path, 'utf8')
 /** The lines without comments. */
@@ -196,8 +196,8 @@ describe('the bundle', () => {
   }
 
   const check = /^HEALTHCHECK .*? CMD (\[.*\])$/m.exec(dockerfile)
-  async function health(port: string) {
-    const [, ...args] = JSON.parse(check![1]!) as string[]
+  async function health(port: string, command = JSON.parse(check![1]!) as string[]) {
+    const [, ...args] = command
     const child = spawn(process.execPath, args, { env: { ...process.env, PORT: port } })
     const [code] = await once(child, 'exit')
     return code as number
@@ -223,6 +223,14 @@ describe('the bundle', () => {
     const { port, base } = await serve(env)
     expect((await fetch(base)).status).toBe(403)
     expect(await health(port)).toBe(0)
+  })
+
+  it('can wait for the synthetic home, which refuses a request without the token', async () => {
+    const { port, stop } = await startHome(0, '127.0.0.1')
+    expect((await fetch(`http://127.0.0.1:${port}`)).status).toBe(401)
+    expect(await health('', healthOf(port))).toBe(0)
+    await stop()
+    expect(await health('', healthOf(port))).toBe(1)
   })
 
   it('keeps the selection and the recap after a restart and after a restore', async () => {
