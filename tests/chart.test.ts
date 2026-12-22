@@ -14,11 +14,17 @@ const bin = (label: string, value: number | null, complete = value !== null): Bi
 const week = [bin('Mon', 5.2), bin('Tue', 0), bin('Wed', null), bin('Thu', 2, false)]
 let picked: number[]
 
-function draw(bins: Bin[], more: Partial<Summary> = {}, period: Period = 'week', selected = -1) {
+function draw(
+  bins: Bin[],
+  more: Partial<Summary> = {},
+  period: Period = 'week',
+  selected = -1,
+  today = '2027-01-01',
+) {
   const s = summary('presence:Office', { bins, ...more })
   const range = { period, from: '2026-12-01', to: '2026-12-31' }
   const select = (i: number) => picked.push(i)
-  root.replaceChildren(chart(s, range, selected, select), table(s, range))
+  root.replaceChildren(chart(s, range, today, selected, select), table(s, range, today))
 }
 const shape = (i: number) => bars()[i]!.querySelector('.mark')!
 const size = (i: number, name: string) => Number(shape(i).getAttribute(name))
@@ -159,6 +165,33 @@ describe('the keyboard', () => {
     bars()[3]!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(detail()).toBe('Thu: 2 hours, Partial')
     expect(document.activeElement).toBe(bars()[3])
+  })
+})
+
+describe('the last bin', () => {
+  const names = () => [
+    bars().at(-1)!.getAttribute('aria-label'),
+    text([...root.querySelectorAll('tbody tr')].at(-1)),
+  ]
+
+  it.each<[Period, string, string]>([
+    ['year', 'Dec', '2026-12-31'],
+    ['quarter', 'Dec', '2026-12-31'],
+    ['decade', '2026', '2026-12-31'],
+  ])('of a %s says so far while %s runs', (period, label, today) => {
+    draw([bin('Before', 1), bin(label, 2)], {}, period, 1, today)
+    expect(names()).toEqual([`${label} so far: 2 hours`, `${label} so far2 hours`])
+    expect(detail()).toBe(`${label} so far: 2 hours`)
+    expect(bars()[0]!.getAttribute('aria-label')).toBe('Before: 1 hour')
+  })
+
+  it.each<[Period, string, string, string]>([
+    ['year', 'Dec', '2027-01-01', 'Dec'],
+    ['week', 'Thu', '2027-01-01', 'Thu'],
+    ['month', '31', '2027-01-01', '31 Dec'],
+  ])('of a %s is complete after its end', (period, label, today, name) => {
+    draw([bin(label, 2)], {}, period, -1, today)
+    expect(names()).toEqual([`${name}: 2 hours`, `${name}2 hours`])
   })
 })
 

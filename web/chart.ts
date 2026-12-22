@@ -1,6 +1,6 @@
 import type { Summary } from '../src/stories.ts'
 import { el, svg } from './dom.ts'
-import { amount, binName, capital, binSpan, rangeText, type Range } from './format.ts'
+import { amount, binNames, capital, binSpan, rangeText, type Range } from './format.ts'
 
 type Bin = Summary['bins'][number]
 
@@ -115,13 +115,16 @@ function makeReadable(drawing: SVGElement, bars: SVGElement[], read: (index: num
 export function chart(
   summary: Summary,
   range: Range,
+  today: string,
   selected: number,
   select: (index: number) => void,
 ): HTMLElement {
   const { bins, unit, title } = summary
   const scale = scaleOf(summary)
   const width = 100 / bins.length
-  const names = bins.map((bin) => `${binName(range, bin.label)}: ${valueText(bin, unit)}`)
+  const names = binNames(bins, range, today).map(
+    (name, i) => `${name}: ${valueText(bins[i]!, unit)}`,
+  )
   const labelY = TOP + PLOT + (scale.min < 0 ? 32 : 18)
   // Labels of two digits are wider than a bin of a month on a small screen.
   const isDense = bins.length > 12
@@ -169,13 +172,14 @@ export function chart(
 }
 
 /** The same bins as text. */
-export function table({ bins, unit, title }: Summary, range: Range): HTMLElement {
+export function table({ bins, unit, title }: Summary, range: Range, today: string): HTMLElement {
   const span = binSpan(range)
-  const row = (bin: Bin) =>
+  const names = binNames(bins, range, today)
+  const row = (bin: Bin, i: number) =>
     el(
       'tr',
       { class: bin.value === null && 'empty' },
-      el('th', { scope: 'row' }, binName(range, bin.label)),
+      el('th', { scope: 'row' }, names[i]),
       el('td', {}, valueText(bin, unit)),
     )
   return el(
