@@ -117,6 +117,14 @@ describe('page', () => {
     expect(inside.join()).not.toMatch(/\bh1\b/)
   })
 
+  it('gives the focus ring of the filled period another colour than its fill', async () => {
+    const css = await readFile('web/recap.css', 'utf8')
+    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split('}')[0]
+    const filled = ".periods [aria-pressed='true']"
+    expect(rule(filled)).toContain('background: var(--ink)')
+    expect(rule(`${filled}:focus-visible`)).toContain('outline-color: var(--paper)')
+  })
+
   it('allows a strict content security policy', async () => {
     const [html, ...css] = await Promise.all(
       ['web/index.html', 'web/style.css', 'web/recap.css'].map((path) => readFile(path, 'utf8')),

@@ -27,6 +27,11 @@
   background: var(--ink);
   color: var(--paper);
 }
+/* The ring is inside the button, where the usual colour is the colour of the fill. */
+.periods [aria-pressed='true']:focus-visible {
+  outline-color: var(--paper);
+  outline-offset: -4px;
+}
 .dates {
   padding: 4px 5% 12px;
   font-size: 14px;
@@ -178,5 +183,10 @@ thead th:last-child {
   .dates b {
     order: -1;
     flex-basis: 100%;
+  }
+}
+@media (max-width: 359px) {
+  .chart .bin > text {
+    font-size: 9px;
   }
 }
