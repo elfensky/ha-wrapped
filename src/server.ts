@@ -139,6 +139,11 @@ async function answer(
   const [path = '', query = ''] = url.split('?')
   const asset = assets.get(path)
   const route = routes.get(path)
+  const site = headers['sec-fetch-site'] ?? 'none'
+  // Another page cannot read the reply, but its request would end an approval and log in to Home
+  // Assistant. A browser leaves the header out for an http address that is not loopback.
+  if (path.startsWith('/api/') && site !== 'same-origin' && site !== 'none')
+    throw new Refusal(403, 'Another page may not use this service')
   if (method === 'POST') {
     // A page of another site can send a request, but not with this origin.
     if (!headers.origin || !origins.includes(headers.origin))

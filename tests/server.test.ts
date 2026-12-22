@@ -150,6 +150,29 @@ describe('origin', () => {
   })
 })
 
+describe('a read from another page', () => {
+  const site = (value: string) => ({ 'Sec-Fetch-Site': value })
+
+  it.each(['cross-site', 'same-site'])('that is %s reaches no route', async (value) => {
+    await boot('standalone')
+    for (const path of ['/api/inventory', '/api/recap?period=week&anchor=', '/api/unknown'])
+      expect((await get(path, site(value))).status).toBe(403)
+    expect(connect).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('can still be a link to the page', async () => {
+    await boot('demo')
+    for (const path of ['/', '/main.js'])
+      expect((await get(path, site('cross-site'))).status).toBe(200)
+  })
+
+  it.each(['same-origin', 'none', undefined])('is not one with %s', async (value) => {
+    await boot('demo')
+    expect((await get('/api/inventory', value ? site(value) : {})).status).toBe(200)
+  })
+})
+
 describe('ingress', () => {
   const forwarded = {
     Host: 'ha.example:8123',
