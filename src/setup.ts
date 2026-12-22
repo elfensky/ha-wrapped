@@ -27,7 +27,11 @@ export function prepare(inventory: Inventory, selection: Selection): Item[] {
  * Saves the reviewed stories and their devices. Throws before any write when a story is not ready,
  * or when a selected device that is already stored would be lost.
  */
-export function saveSelection(db: Store, items: Item[], ids: string[]): void {
+export function saveSelection(
+  db: Pick<Store, 'selection' | 'saveSelection'>,
+  items: Item[],
+  ids: string[],
+): void {
   const { assigned, kept, lost } = settle(db.selection().items, items)
   const ready = new Set(match(assigned).flatMap((m) => (m.status === 'ready' ? [m.id] : [])))
   if (!ids.every((id) => ready.has(id))) throw new Error('A chosen story is not ready')

@@ -500,6 +500,25 @@ describe('connection', () => {
     expect([house.opens, house.connection.alive, db.status().state]).toEqual([2, false, 'offline'])
   })
 
+  it('stops at once during a slow first connection, and leaves the store alone', async () => {
+    const { clock, house, db } = await collecting('2026-12-14T08:00', [desk], ['presence:office'])
+    const warn = vi.spyOn(console, 'warn')
+    onTestFinished(() => warn.mockRestore())
+    const { promise, resolve } = Promise.withResolvers<void>()
+    house.delay = promise
+    const stopping = new AbortController()
+    const started = start(house.open, db, clock, stopping.signal)
+    await settle()
+    expect(house.opens).toBe(1)
+    stopping.abort()
+    expect(clock.timers.size).toBe(0)
+    db.close()
+    resolve()
+    await started
+    expect(house.connections.map((c) => c.alive)).toEqual([false])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('works with the real adapter', async () => {
     const clock = new FakeClock('2026-12-14T09:00')
     const home = new FakeHome()

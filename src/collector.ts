@@ -171,7 +171,10 @@ function follow(source: Source, db: Store, clock: Clock) {
   const search = async () => {
     // A slow inventory is no reason to end the evidence. The next check finds a lost connection.
     const inventory = await source.inventory().catch(() => null)
-    if (inventory && !ended && db.matchInventory(inventory)) update()
+    if (!inventory || ended) return
+    db.matchInventory(inventory)
+    // Also without a change here, because the wizard can have matched this inventory before.
+    update()
   }
 
   return {
@@ -277,11 +280,15 @@ function expirer(db: Store, clock: Clock) {
   }
 }
 
-/** Collects until the returned function runs. Home Assistant can be offline at the start. */
+/**
+ * Collects until the returned function runs, or until `signal` aborts, also during the first
+ * connection. Home Assistant can be offline at the start.
+ */
 export async function start(
   open: () => Promise<Source>,
   db: Store,
   clock: Clock = systemClock,
+  signal?: AbortSignal,
 ): Promise<() => void> {
   let session = null as Session | null
   let busy = false
@@ -352,12 +359,14 @@ export async function start(
     void tick()
   })
   const stopTimer = clock.every(TICK, () => void tick())
-  await tick()
   // Every event and check is already committed, so nothing is left to write.
-  return () => {
+  const stop = () => {
     stopped = true
     stopTimer()
     removeListener()
     end()
   }
+  signal?.addEventListener('abort', stop)
+  await tick()
+  return stop
 }
