@@ -1,6 +1,6 @@
 import { build } from 'esbuild'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { aliasesOf, assignRoles, match } from '../src/catalogue.ts'
+import { aliasesOf, assignRoles, fittingKinds, match } from '../src/catalogue.ts'
 import type { Inventory, Item, Kind } from '../src/ha.ts'
 import { prepare, saveSelection } from '../src/setup.ts'
 import { openStore, type Store } from '../src/store.ts'
@@ -278,6 +278,23 @@ describe('match', () => {
       expect(JSON.stringify([aliases, reason])).not.toMatch(/zebra/i)
       expect(reason).toMatch(/^[A-Z][^.]+\.$/)
     }
+  })
+})
+
+describe('fittingKinds', () => {
+  it.each<[string, Item, string[]]>([
+    ['a known kind', officePresence, ['presence']],
+    ['a known kind with another unit', { ...officeAir, unit: '%' }, []],
+    ['another sensor in ppm', device('sensor.x', 'other', { unit: 'ppm' }), ['co2']],
+    ['another sensor without a unit', device('sensor.x', 'other'), ['cycle']],
+    [
+      'another binary sensor',
+      device('binary_sensor.x', 'other'),
+      ['presence', 'motion', 'cycle', 'doorbell', 'flap'],
+    ],
+    ['another domain', device('light.x', 'other'), []],
+  ])('offers %s only the roles that it can have', (_name, item, kinds) => {
+    expect(fittingKinds(item)).toEqual(kinds)
   })
 })
 
