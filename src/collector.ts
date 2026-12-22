@@ -1,5 +1,5 @@
 import { split } from './catalogue.ts'
-import type { Inventory, Source } from './ha.ts'
+import { WrongToken, type Inventory, type Source } from './ha.ts'
 import { stepCycle, type CycleState, type Observation, type Profile } from './measure.ts'
 import { factsFor, importHistory, isGrid, YEARS } from './reconcile.ts'
 import type { Confirmed } from './selection.ts'
@@ -25,6 +25,8 @@ const systemClock: Clock = {
 const TICK = 30_000
 /** Ticks between two looks for entities that are gone or unknown. */
 const SEARCH = 10
+/** Ticks until the next try with a rejected token, because each one is a failed login: one hour. */
+const REJECTED = 120
 /** A longer silence of this process proves nothing, such as a sleeping host or a corrected clock. */
 const STALL = 5 * 60_000
 const DAY = 86_400_000
@@ -294,6 +296,8 @@ export async function start(
   let busy = false
   let stopped = false
   let ticks = 0
+  /** The first tick that may connect. */
+  let nextTry = 0
   const history = importer(db, clock)
   const expire = expirer(db, clock)
   const { failed, recovered } = reporter('Collection stopped')
@@ -306,6 +310,7 @@ export async function start(
   }
   const fail = (error: unknown) => {
     end()
+    if (error instanceof WrongToken) nextTry = ticks + REJECTED
     try {
       if (!needed()) return // The owner knows about a pause.
     } catch {
@@ -340,7 +345,7 @@ export async function start(
       // The wizard can store a new zone, and a session dates by the one of its start.
       if (session && session.source.info.zone !== db.zone()) end()
       await session?.check(ticks % SEARCH === 0).catch(fail)
-      if (!session && needed()) await connect()
+      if (!session && ticks >= nextTry && needed()) await connect()
       // The import runs beside the checks, because it can take long.
       const own = session
       if (own) void history.run(own.source, () => session === own)
@@ -353,6 +358,7 @@ export async function start(
 
   const removeListener = db.onChange(() => {
     history.request()
+    nextTry = 0
     try {
       if (db.active()) session?.update()
       else end()

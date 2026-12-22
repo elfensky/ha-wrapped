@@ -63,7 +63,7 @@ const PATIENT = 60_000
 /** Home Assistant answered, but does not give this data. */
 class Refused extends Error {}
 
-/** The owner must act, because no later try can succeed. */
+/** The owner must act, unless Supervisor rejected its own token, which can last only a short time. */
 export class WrongToken extends Error {}
 
 function connection(url: string, token: string, transport: Transport) {

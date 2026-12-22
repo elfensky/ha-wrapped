@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { Database } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { start, streak } from '../src/collector.ts'
+import { WrongToken } from '../src/ha.ts'
 import { reduceDay, type Observation } from '../src/measure.ts'
 import { openStore } from '../src/store.ts'
 import { FakeHome, iso, open, settle, state } from './fake-home.ts'
@@ -504,6 +505,45 @@ describe('connection', () => {
     db.resume()
     expect(db.status().state).toBe('connecting')
     expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('tries a rejected token again after one hour, or at once after an owner action', async () => {
+    const { clock, house, db } = await office()
+    let isValid = false
+    let tries = 0
+    const opening = async () => {
+      tries++
+      if (!isValid) throw new WrongToken('Home Assistant rejected the access token')
+      return house.open()
+    }
+    const stop = await start(opening, db, clock)
+    await clock.to('2026-12-14T08:59:59')
+    expect([tries, db.status().state]).toEqual([1, 'offline'])
+    await clock.to('2026-12-14T09:00')
+    expect(tries).toBe(2)
+    await clock.to('2026-12-14T09:10')
+    db.pause()
+    db.resume()
+    await settle()
+    expect(tries).toBe(3)
+    await clock.to('2026-12-14T10:09:59')
+    expect(tries).toBe(3)
+    db.saveSelection([desk, bell], ['presence:office', 'doorbell'])
+    await settle()
+    expect(tries).toBe(4)
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      ['Collection stopped: Home Assistant rejected the access token'],
+    ])
+    isValid = true
+    await clock.to('2026-12-14T11:10')
+    expect([tries, db.status().state]).toEqual([5, 'collecting'])
+    // Another failure does not wait for so long.
+    house.drop()
+    await clock.to('2026-12-14T11:11')
+    house.online = true
+    await clock.to('2026-12-14T11:12')
+    expect(db.status().state).toBe('collecting')
+    stop()
   })
 
   it('does not connect before a selection exists, and starts at once on a save', async () => {
