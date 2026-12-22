@@ -58,20 +58,39 @@ function send(w: Wizard) {
   const { request, approved } = ai
   if (!request || !approved || ai.sent || ai.busy) return
   ai.sent = true
+  ai.since = performance.now()
   const call = () => w.api.suggest(request)
-  void ask(w, 'Waiting for the AI Task…', call, (answer) => {
+  void ask(w, `Waiting for an answer from ${labelOf(w, request)}.`, call, (answer) => {
     ai.answer = answer
     return 'The answer has arrived.'
   })
 }
 
+const labelOf = (w: Wizard, { provider }: RequestPreview) =>
+  w.setup.providers.find((p) => p.id === provider)?.label ?? ''
+
+/** What the owner waits for. The seconds are in no live region, so nothing reads them aloud. */
+function busyLine({ ai }: Wizard): HTMLElement {
+  const seconds = el('span')
+  const marker = el('span', { class: 'marker', 'aria-hidden': 'true' })
+  const line = el('p', { class: 'busy', tabindex: -1 }, marker, ai.busy, seconds)
+  if (!ai.sent) return line
+  const count = () => {
+    const passed = Math.floor((performance.now() - ai.since) / 1000)
+    seconds.textContent = ` Seconds so far: ${passed}. Wrapped stops waiting after 60 seconds.`
+  }
+  count()
+  // Each end of the wait, and each other page, takes this line away.
+  const timer = setInterval(() => (line.isConnected ? count() : clearInterval(timer)), 1000)
+  return line
+}
+
 function requestBox(w: Wizard, request: RequestPreview): HTMLElement {
-  const label = w.setup.providers.find((p) => p.id === request.provider)?.label ?? ''
   const items = aliasesOf(selectedItems(w))
   const names = request.devices.map(({ alias }) => `${alias} = ${nameOf(w, items.get(alias)!)}`)
   return box(
     'This is the complete request',
-    el('p', {}, `Provider: ${label} (${request.provider})`),
+    el('p', {}, `Provider: ${labelOf(w, request)} (${request.provider})`),
     el(
       'p',
       {},
@@ -154,7 +173,7 @@ function request(w: Wizard): Child[] {
             disabled: !ai.request || !ai.approved,
           }),
         ]),
-    ai.busy && el('p', { tabindex: -1 }, ai.busy),
+    ai.busy && busyLine(w),
     ai.problem &&
       alertBox(
         ai.problem,

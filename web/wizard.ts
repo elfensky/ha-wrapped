@@ -32,6 +32,8 @@ export type Ai = {
   answer: Match[] | null
   /** What the owner waits for, or empty. */
   busy: string
+  /** When the page sent the request, on the clock of `performance`. */
+  since: number
   problem: string
   /** Draws the request again where it is on the page now. */
   paint: () => void

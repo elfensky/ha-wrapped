@@ -125,6 +125,14 @@ describe('page', () => {
     expect(rule(`${filled}:focus-visible`)).toContain('outline-color: var(--paper)')
   })
 
+  it('moves the marker of a wait, except with reduced motion', async () => {
+    const css = await readFile('web/style.css', 'utf8')
+    expect(css).toMatch(/\n\.marker \{[^}]*animation: [^}]*infinite/)
+    // This selector reaches elements only, so the marker is no pseudo-element.
+    expect(css).toMatch(/reduced-motion: reduce\) \{\s*\* \{\s*animation: none !important/)
+    expect(css).not.toMatch(/\.marker::/)
+  })
+
   it('allows a strict content security policy', async () => {
     const [html, ...css] = await Promise.all(
       ['web/index.html', 'web/style.css', 'web/recap.css'].map((path) => readFile(path, 'utf8')),
