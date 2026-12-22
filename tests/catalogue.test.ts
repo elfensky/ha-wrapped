@@ -1,7 +1,7 @@
 import { build } from 'esbuild'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { aliasesOf, assignRoles, match } from '../src/catalogue.ts'
-import type { Item, Kind } from '../src/ha.ts'
+import type { Inventory, Item, Kind } from '../src/ha.ts'
 import { prepare, saveSelection } from '../src/setup.ts'
 import { openStore, type Store } from '../src/store.ts'
 import { factsOn, FakeClock, zone } from './fake-source.ts'
@@ -127,6 +127,7 @@ describe('match', () => {
     { startWatts: NaN, idleWatts: 5 },
     { startWatts: Infinity, idleWatts: 5 },
     { startWatts: '10', idleWatts: '5' } as unknown as typeof profile,
+    null as unknown as typeof profile,
   ])('does not accept the profile %j', (bad) => {
     expect(status('cycles:washer', [{ ...washer, profile: bad }])).toBe('confirm')
   })
@@ -179,19 +180,42 @@ describe('match', () => {
   })
 
   it.each<[string, Item]>([
-    ['grid in W', { ...plug, role: 'grid' }],
-    ['grid without a unit', { ...importMeter, unit: null }],
     ['an energy meter without a unit', { ...meter, unit: null }],
-    ['a plug in kWh', { ...meter, role: 'plug:washer', profile }],
     ['CO2 in percent', { ...officeAir, unit: '%' }],
-    ['CO2 on presence', { ...officePresence, role: 'co2:Office' }],
-    ['presence on motion', { ...hallMotion, role: 'presence:Hall' }],
-    ['a flap on a doorbell', { ...bell, role: 'flap' }],
     ['an unknown role', { ...meter, role: 'solar' }],
     ['a role outside the grammar', { ...meter, role: 'grid#b' }],
     ['a role with a version', { ...meter, role: 'grid:a@2' }],
   ])('has no story for %s', (_name, item) => {
     expect(found(item)).toEqual({})
+  })
+
+  it.each<[string, Item, string[]]>([
+    ['grid in W', { ...plug, role: 'grid' }, ['grid', 'gridNight']],
+    ['grid without a unit', { ...importMeter, unit: null }, ['grid', 'gridNight']],
+    ['a plug in kWh', { ...meter, role: 'plug:washer', profile }, ['cycles:washer']],
+    ['CO2 in percent', { ...officeAir, role: 'co2:Office', unit: '%' }, ['air:Office']],
+    ['CO2 on presence', { ...officePresence, role: 'co2:Office' }, ['air:Office']],
+    ['presence on motion', { ...hallMotion, role: 'presence:Hall' }, ['presence:Hall']],
+    ['a flap on a doorbell', { ...bell, role: 'flap' }, ['flap', 'flapNight']],
+  ])('asks for a new choice for %s', (_name, item, ids) => {
+    const matches = match([item]).filter((m) => m.status !== 'missing')
+    expect(matches.map((m) => m.id)).toEqual(ids)
+    for (const m of matches) {
+      expect(m).toMatchObject({ status: 'confirm', aliases: [`${item.kind}-1`] })
+      expect(m.reason).toMatch(/no longer fits its role.+choose again or deselect it/)
+    }
+  })
+
+  it('asks about a device that no longer fits, beside others that do', () => {
+    const moved = { ...hallMotion, role: 'presence:Office#b' }
+    const items = [officePresence, moved, officeAir]
+    expect(found(...items)).toEqual({
+      'presence:Office': 'confirm',
+      'air:Office': 'ready',
+      'airGap:Office': 'confirm',
+    })
+    const both = match([importMeter, { ...plug, role: 'grid' }]).find((m) => m.id === 'grid')
+    expect(both?.reason).toMatch(/no longer fits/)
   })
 
   const other = (id: string, role: string, more: Partial<Item> = {}) =>
@@ -217,8 +241,7 @@ describe('match', () => {
     [other('binary_sensor.x', 'doorbell'), true],
     [other('camera.x', 'doorbell'), false],
   ])('checks a manual role: %j', (item, ready) => {
-    expect(Object.values(found(item)).includes('ready')).toBe(ready)
-    expect(Object.keys(found(item)).length > 0).toBe(ready)
+    expect(new Set(Object.values(found(item)))).toEqual(new Set([ready ? 'ready' : 'confirm']))
   })
 
   it('names devices by kind and number, in the given order', () => {
@@ -346,6 +369,7 @@ describe('setup', () => {
   })
   afterEach(() => db.close())
 
+  const registry = (...items: Item[]): Inventory => ({ mode: 'registry', items })
   const chosen = (item: Item) => ({ ...item, selected: true })
   const stored = () => db.selection().items.map((i) => [i.id, i.role])
   const presenceFact = {
@@ -392,7 +416,7 @@ describe('setup', () => {
     const items = [
       importMeter,
       { ...plug, role: 'plug:washer' },
-      { ...plug, id: 'sensor.w', role: 'grid' },
+      { ...plug, id: 'sensor.w', role: 'co2:Attic' },
       { ...meter, id: 'sensor.solar', role: 'solar' },
       contact,
       officeAir,
@@ -400,6 +424,37 @@ describe('setup', () => {
     ]
     saveSelection(db, items, ['grid'])
     expect(stored()).toEqual([[importMeter.id, 'grid']])
+  })
+
+  describe('with a stored device that changed its class', () => {
+    const second = device('binary_sensor.office_b', 'presence', { area: 'Office' })
+    const ids = ['presence:Office', 'air:Office', 'airGap:Office']
+    const changed = (): Item[] =>
+      prepare(
+        registry(officePresence, { ...second, kind: 'motion' }, officeAir, importMeter),
+        db.selection(),
+      )
+    beforeEach(() => saveSelection(db, [officePresence, second, officeAir], ids))
+
+    it.each([[ids], [['air:Office']], [[]]])('refuses to save %j, and writes nothing', (chosen) => {
+      const before = db.selection()
+      expect(() => saveSelection(db, changed(), chosen)).toThrow(/not ready|choose again/)
+      expect(db.selection()).toEqual(before)
+    })
+
+    it('removes it when the owner deselects it', () => {
+      const items = changed().map((i) => (i.id === second.id ? { ...i, selected: false } : i))
+      saveSelection(db, items, ids)
+      expect(stored().map(([id]) => id)).toEqual([officePresence.id, officeAir.id])
+      expect(db.selection().versions['presence:Office']?.version).toBe(2)
+    })
+  })
+
+  it('never drops a stored device that takes the role of another', () => {
+    const tumbler = { ...washer, id: 'sensor.tumbler', registryId: 'reg-t', role: 'plug:tumbler' }
+    saveSelection(db, [washer, tumbler], [])
+    const items = [washer, { ...tumbler, role: washer.role }]
+    expect(() => saveSelection(db, items, [])).toThrow(/choose again/)
   })
 
   it('ignores an unselected device that has a role', () => {
@@ -420,7 +475,7 @@ describe('setup', () => {
   it('starts a new version tomorrow for another source, and none for a label', () => {
     const save = (item: Item) => saveSelection(db, [item], ['doorbell:Front door'])
     save(bell)
-    const [known] = prepare([{ ...bell, label: 'Garden gate' }], db.selection())
+    const [known] = prepare(registry({ ...bell, label: 'Garden gate' }), db.selection())
     save(known!)
     expect(db.selection()).toMatchObject({
       items: [{ label: 'Garden gate', role: 'doorbell:Front door' }],
@@ -465,23 +520,23 @@ describe('setup', () => {
     it('selects only known devices, with their role and profile', () => {
       saveSelection(db, [washer], ['cycles:washer'])
       const bedroom = fresh(hallMotion, { area: 'Bedroom' })
-      expect(prepare([fresh(plug), bedroom], db.selection())).toEqual([
+      expect(prepare(registry(fresh(plug), bedroom), db.selection())).toEqual([
         washer,
         { ...bedroom, selected: false, role: null },
       ])
       saveSelection(db, [], [])
-      expect(prepare([fresh(bell)], db.selection())).toMatchObject([
+      expect(prepare(registry(fresh(bell)), db.selection())).toMatchObject([
         { selected: false, role: null },
       ])
     })
 
     it('follows a renamed or moved device by its registry id, not a stranger under its old id', () => {
       saveSelection(db, [officePresence], ['presence:Office'])
-      const items = [
+      const items = registry(
         fresh(officePresence, { registryId: 'reg-new' }),
         fresh(officePresence, { registryId: null }),
         fresh(officePresence, { id: 'binary_sensor.renamed', area: 'Study' }),
-      ]
+      )
       expect(prepare(items, db.selection()).map((i) => i.selected)).toEqual([false, false, true])
       saveSelection(db, prepare(items, db.selection()), ['presence:Office'])
       expect(db.selection()).toMatchObject({
@@ -490,13 +545,43 @@ describe('setup', () => {
       })
     })
 
+    it('takes no entity without a registry id for a known one while the registry works', () => {
+      saveSelection(db, [officePresence], ['presence:Office'])
+      const stranger = fresh(officePresence, { registryId: null, label: 'Stranger' })
+      expect(prepare(registry(stranger), db.selection())).toMatchObject([
+        { label: 'Stranger', selected: false, role: null },
+        { label: officePresence.label, selected: true },
+      ])
+    })
+
+    it('keeps a stored device that Home Assistant lacks now, through a save of another story', () => {
+      saveSelection(db, [officePresence, washer], ['presence:Office', 'cycles:washer'])
+      const [presence, plugged] = db.selection().items
+      const inventory = registry(fresh(plug), fresh(importMeter))
+      db.matchInventory(inventory)
+      const items = prepare(inventory, db.selection())
+      expect(items).toHaveLength(3)
+      expect(items[2]).toEqual({ ...presence, selected: true })
+      const chosen = items.map((i) =>
+        i.id === importMeter.id ? { ...i, selected: true, role: 'grid' } : i,
+      )
+      clock.time += 86_400_000
+      saveSelection(db, chosen, ['presence:Office', 'cycles:washer', 'grid'])
+      expect(stored()).toHaveLength(3)
+      expect(db.selection().items).toEqual(expect.arrayContaining([presence, plugged]))
+      expect(Object.values(db.selection().versions).map((v) => v.version)).toEqual([1, 1, 1])
+      expect(db.status().review).toEqual([officePresence.id])
+    })
+
     it('uses the entity id when there is no registry id', () => {
       const manual = { ...officePresence, registryId: null }
       saveSelection(db, [officePresence], ['presence:Office'])
-      expect(prepare([fresh(manual)], db.selection())[0]?.selected).toBe(true)
+      expect(prepare({ mode: 'manual', items: [fresh(manual)] }, db.selection())[0]?.selected).toBe(
+        true,
+      )
       saveSelection(db, [], [])
       saveSelection(db, [manual], ['presence:Office'])
-      expect(prepare([fresh(officePresence)], db.selection())[0]?.selected).toBe(true)
+      expect(prepare(registry(fresh(officePresence)), db.selection())[0]?.selected).toBe(true)
     })
   })
 })
