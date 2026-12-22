@@ -9,7 +9,7 @@ import { localDate, midnight, type Window } from './time.ts'
 export const YEARS = 10
 /** Completed days that each import reads again, for late events. */
 const RECENT = 7
-/** Days in a row without any evidence that end the walk. */
+/** Days in a row without any evidence that end the walk, except for the grid. */
 const EMPTY = 7
 /** Days per request of hourly statistics. */
 const CHUNK = 90
@@ -105,14 +105,12 @@ async function walk(task: Import, items: Confirmed[], grid: boolean): Promise<bo
       continue
     }
     if (!current()) return false
-    const facts = open
-      .flatMap((w) => factsFor(plan, w, events, !grid))
-      .filter((f) => f.numerator !== null)
-    db.put(...facts)
+    const facts = open.flatMap((w) => factsFor(plan, w, events, !grid))
+    db.put(...facts.filter((f) => f.numerator !== null))
     failures = 0
-    const nothing = grid ? !facts.length : events.every((e) => e.value === null)
-    // A skipped day of the same request has evidence, or a pause.
-    empty = nothing && open.length === days.length ? empty + days.length : 0
+    // Statistics never expire, so a gap of the meter can hide years. Their requests are few.
+    if (grid) continue
+    empty = events.every((e) => e.value === null) ? empty + 1 : 0
     if (empty >= EMPTY) return true
   }
   return true
