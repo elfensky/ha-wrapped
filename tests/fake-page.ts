@@ -3,7 +3,7 @@ import type { Match } from '../src/catalogue.ts'
 import { previewRequest } from '../src/discovery.ts'
 import type { Item, Kind } from '../src/ha.ts'
 import { saveSelection } from '../src/setup.ts'
-import { openStore } from '../src/store.ts'
+import { openStore, type Selection } from '../src/store.ts'
 import type { Api, Setup } from '../web/api.ts'
 import { mountSetup } from '../web/setup.ts'
 
@@ -42,11 +42,14 @@ export const secondProvider = { id: 'ai_task.second', label: 'Second model' }
 // A new page and a new fake API for each test.
 export let root: HTMLElement
 export let api: { [K in keyof Api]: ReturnType<typeof vi.fn<Api[K]>> }
+/** What the service stores after the last save. */
+export let selection: Selection | null
+let setup: Setup
 
 export const settle = () => new Promise((resolve) => setTimeout(resolve))
 
 export async function mount(items: Item[], more: Partial<Setup> = {}, done?: () => void) {
-  const setup: Setup = {
+  setup = {
     name: 'Fictional home',
     zone: 'Europe/Brussels',
     demo: false,
@@ -70,6 +73,7 @@ export async function mount(items: Item[], more: Partial<Setup> = {}, done?: () 
 }
 
 beforeEach(() => {
+  selection = null
   root = document.createElement('main')
   document.body.replaceChildren(root)
   api = {
@@ -77,9 +81,14 @@ beforeEach(() => {
     previewRequest: vi.fn<Api['previewRequest']>(async (...args) => previewRequest(...args)),
     suggest: vi.fn<Api['suggest']>(async (approved) => approved.matches),
     saveSelection: vi.fn<Api['saveSelection']>(async (items, ids) => {
-      // The service must accept what the wizard sends.
       const db = openStore(':memory:')
+      db.setZone(setup.zone)
+      db.saveSelection(
+        setup.items.filter((i) => i.selected),
+        setup.ids,
+      )
       saveSelection(db, items, ids)
+      selection = db.selection()
       db.close()
     }),
     recap: vi.fn<Api['recap']>(),
@@ -141,6 +150,7 @@ export async function save() {
   click('Preview week →')
   click('Save selection')
   await settle()
+  if (!selection) throw new Error(`The service refused the save: ${page()}`)
   return saved()
 }
 

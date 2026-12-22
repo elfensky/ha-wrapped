@@ -362,8 +362,7 @@ describe('review', () => {
     click('Use Study')
     expect(field('Study air').checked).toBe(false)
     click('Preview week →')
-    expect(page()).toMatch(/Desk air.+tomorrow/)
-    expect(page()).toMatch(/Office air.+stops/)
+    expect(page()).toMatch(/Office air stops.+tomorrow/)
   })
 
   it('takes an area with a reserved character for the same room', async () => {
@@ -381,7 +380,7 @@ describe('review', () => {
     type('Start power', '20')
     click('Use this appliance')
     click('Preview week →')
-    expect(page()).toMatch(/Smart plug.+tomorrow/)
+    expect(page()).toMatch(/start again tomorrow: Washer\./)
     click('Save selection')
     expect(saved().items).toMatchObject([{ profile: { startWatts: 20, idleWatts: 5 } }])
   })
@@ -397,8 +396,7 @@ describe('preview and save', () => {
     back()
     field('Main meter').click()
     toPreview()
-    expect(page()).toMatch(/Main meter.+start again tomorrow.+[Dd]elete the story first/)
-    expect(page()).toMatch(/Grid electricity.+stops/)
+    expect(page()).toMatch(/Grid electricity stops.+tomorrow.+delete these stories first/)
   })
 
   it('keeps the stored stories selected, in the order of the matches', async () => {
@@ -457,7 +455,7 @@ describe('preview and save', () => {
   it('refuses to save a stored device without an answer', async () => {
     await mount([stored(presence, 'co2:Office'), savedBell], { ids: ['doorbell:Front bell'] })
     toPreview()
-    expect(page()).toMatch(/Chair.+answer/)
+    expect(page()).toMatch(/answer: Chair\./)
     expect(button('Save selection').disabled).toBe(true)
   })
 })

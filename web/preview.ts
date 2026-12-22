@@ -1,15 +1,63 @@
 import { button, el, type Child } from './dom.ts'
 import { alertBox, box, footer, hero, showsOf } from './parts.ts'
 import { sampleOf, samples, titleOf } from './samples.ts'
-import { chosenIds, consequences, stuckItems, type Wizard } from './wizard.ts'
+import { outcomeOf, type Wizard } from './wizard.ts'
+
+const notice = (...children: Child[]) => el('div', { class: 'box notice' }, ...children)
+
+/** What stays open, and what the save changes for stored stories. */
+function notices(w: Wizard, outcome: ReturnType<typeof outcomeOf>): Child[] {
+  const { chosen, open, blocked, empty, restarted, stopped } = outcome
+  const names = open.map((i) => i.label).join(', ')
+  const toReview = button('Answer in Review', () => w.go(2), { class: 'choice' })
+  const waiting =
+    open.length > 0 &&
+    notice(
+      el('p', {}, `These devices still need an answer: ${names}.`),
+      el('p', {}, blocked ? 'Answer or skip them before you save.' : 'The save leaves them out.'),
+      toReview,
+    )
+  if (blocked) return [waiting]
+  const isRestart = restarted.length > 0 || stopped.some((s) => s.restarts)
+  return [
+    waiting,
+    restarted.length > 0 &&
+      notice(
+        el('p', {}, `These stories start again tomorrow: ${restarted.map(titleOf).join(', ')}.`),
+        el('p', {}, 'Their earlier days stay separate.'),
+      ),
+    ...stopped.map(({ id, restarts }) =>
+      notice(
+        el('p', {}, `${titleOf(id)} stops with this save.`),
+        restarts &&
+          el('p', {}, 'If you choose it again, it starts again tomorrow at the earliest.'),
+      ),
+    ),
+    isRestart &&
+      el(
+        'p',
+        {},
+        'Was the saved choice wrong? Then delete these stories first on the recap page. The new choice then starts at once.',
+      ),
+    el(
+      'p',
+      {},
+      chosen.length
+        ? 'Nothing is stored yet. Collection starts after you save.'
+        : empty
+          ? 'No story is selected, so there is nothing to save. Go back to choose one.'
+          : 'No story is selected, so this save stops the collection. Stored days stay until you delete them on the recap page.',
+    ),
+  ]
+}
 
 export function preview(w: Wizard): Child[] {
-  const chosen = chosenIds(w)
+  const outcome = outcomeOf(w)
+  const { chosen, empty, blocked } = outcome
   // Without a chosen story, the examples show what the owner could get.
   const shown = chosen.length ? chosen : Object.keys(samples)
   const current = shown.includes(w.example) ? w.example : shown[0]!
   const { headline, text } = sampleOf(current)
-  const open = stuckItems(w).map((i) => i.label)
   const pick = (id: string) => {
     w.example = id
     w.refresh()
@@ -39,16 +87,7 @@ export function preview(w: Wizard): Child[] {
         ),
       ),
       box(titleOf(current), el('p', {}, showsOf(current))),
-      ...consequences(w).map((notice) => el('p', { class: 'box notice' }, notice)),
-      open.length > 0 &&
-        el('p', { class: 'box notice' }, `${open.join(', ')} still needs an answer in Review.`),
-      el(
-        'p',
-        {},
-        chosen.length
-          ? 'Nothing is stored yet. Collection starts after you save.'
-          : 'No story is selected, so there is nothing to save. Go back to choose one.',
-      ),
+      ...notices(w, outcome),
       w.problem && alertBox(w.problem, el('p', {}, 'Your choices are kept. Save again to retry.')),
     ),
     footer(
@@ -57,7 +96,7 @@ export function preview(w: Wizard): Child[] {
         class: 'primary',
         id: 'save',
         'aria-disabled': w.saving ? 'true' : null,
-        disabled: !chosen.length || open.length > 0,
+        disabled: empty || blocked,
       }),
     ),
   ]

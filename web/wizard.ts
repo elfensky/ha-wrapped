@@ -5,13 +5,19 @@ import {
   isConfirmed,
   match,
   split,
-  withoutStream,
   type Match,
 } from '../src/catalogue.ts'
 import type { RequestPreview } from '../src/discovery.ts'
 import type { Item, Kind } from '../src/ha.ts'
+import {
+  needOf,
+  restartedScopes,
+  sameEntity,
+  scopeOf,
+  settle,
+  type Confirmed,
+} from '../src/selection.ts'
 import type { Api, Setup } from './api.ts'
-import { titleOf } from './samples.ts'
 
 export type Ai = {
   on: boolean
@@ -111,33 +117,39 @@ export function missingItems(w: Wizard): Set<Item> {
   return new Set(w.items.filter((_, i) => lost.includes(i)))
 }
 
-/** A stored device that the save would refuse to lose. */
-const isStuck = (w: Wizard, item: Item, i: number) =>
-  item.selected === true && w.setup.items[i]!.selected === true && !isConfirmed(item)
+const known = (w: Wizard) =>
+  w.setup.items.filter((i): i is Confirmed => i.selected === true && !!i.role)
 
-const isSame = (before: Item, after: Item) =>
-  after.selected === true &&
-  withoutStream(after.role ?? '') === withoutStream(before.role ?? '') &&
-  JSON.stringify(after.profile) === JSON.stringify(before.profile)
+/** What the owner still has to answer about the selected devices. */
+export function answersOf(w: Wizard) {
+  const items = selectedItems(w)
+  const { assigned, kept, lost, rivals } = settle(known(w), items)
+  const roles = new Map(items.map((item, i) => [item, assigned[i]!]))
+  const own = rivals.map((group) => items.filter((_, i) => group.includes(assigned[i]!)))
+  const open = items.filter((i) => !isConfirmed(roles.get(i)!) || own.some((g) => g.includes(i)))
+  return { roles, kept, lost, rivals: own, open }
+}
 
-export const stuckItems = (w: Wizard) => w.items.filter((item, i) => isStuck(w, item, i))
-
-/** What the save changes for stories and devices of an earlier save. */
-export function consequences(w: Wizard): string[] {
-  const changed = w.items.filter((item, i) => {
-    const before = w.setup.items[i]!
-    return before.selected === true && !isStuck(w, item, i) && !isSame(before, item)
-  })
-  const ready = new Set(readyIds(w))
-  const names = changed.map((i) => i.label).join(', ')
-  return [
-    ...(changed.length
-      ? [
-          `You removed or changed a saved device: ${names}. Its stories start again tomorrow, and their earlier days stay separate. Was the saved choice wrong? Then delete the story first on the recap page. The new choice then starts at once.`,
-        ]
-      : []),
-    ...w.setup.ids
-      .filter((id) => !ready.has(id))
-      .map((id) => `${titleOf(id)} has no confirmed device now, so it stops with this save.`),
-  ]
+/** What a save would do now, by the rules of the service. */
+export function outcomeOf(w: Wizard) {
+  const { kept, lost, rivals, open } = answersOf(w)
+  const stored = known(w)
+  const chosen = chosenIds(w)
+  // A chosen story that waits for an answer must not stop without a decision of the owner.
+  const waiting = matchesOf(w).filter((m) => m.status === 'confirm' && w.ids.has(m.id))
+  const restarted = restartedScopes(stored, kept)
+  const restarts = (id: string) => needOf(id).roles.some((role) => restarted.has(scopeOf(role)))
+  const stopped = w.setup.ids.filter((id) => !chosen.includes(id))
+  return {
+    chosen,
+    open,
+    blocked:
+      lost.length > 0 ||
+      waiting.length > 0 ||
+      rivals.flat().some((i) => stored.some((k) => sameEntity(k, i))),
+    /** Without a choice now or before, a save has no purpose. */
+    empty: !chosen.length && !w.setup.ids.length && !stored.length,
+    restarted: chosen.filter(restarts),
+    stopped: stopped.map((id) => ({ id, restarts: restarts(id) })),
+  }
 }
