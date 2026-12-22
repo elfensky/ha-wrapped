@@ -1,7 +1,8 @@
+import { split } from './catalogue.ts'
 import type { Inventory, Source } from './ha.ts'
 import { stepCycle, type CycleState, type Observation, type Profile } from './measure.ts'
 import { factsFor, importHistory, isGrid, YEARS } from './reconcile.ts'
-import { planOf, split, type Confirmed, type Store } from './store.ts'
+import { planOf, type Confirmed, type Store } from './store.ts'
 import { bins } from './time.ts'
 
 export { streak } from './stories.ts'
