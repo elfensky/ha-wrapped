@@ -66,7 +66,9 @@ export type Store = {
 
   pause: () => void
   resume: () => void
-  /** Removes a story from the selection, with the facts that no other selected story reads. */
+  /** Whether there was a pause at any moment of the window. */
+  pausedIn: (w: Window) => boolean
+  /** Removes a story, the facts that no other selected story reads, and the items without a use. */
   deleteStory: (id: string) => void
   /** Deletes everything, also from the free space of the file. */
   reset: () => void
@@ -132,6 +134,25 @@ function needOf(id: string): Need {
   return { roles: need.roles.map((r) => r + scope), facts: need.facts.map((f) => f + scope) }
 }
 
+/** The selection without items that no story needs and no stored fact came from. */
+function prune(old: Selection, stored: string[]): Selection {
+  const sources = stored.flatMap((metric) => {
+    const [kind, scope] = split(metric)
+    const readers = Object.values(needs).filter((n) => n.facts.includes(kind))
+    return readers.flatMap((n) => n.roles.map((role) => role + scope))
+  })
+  const needed = new Set([...planOf(old).items.map((i) => i.role), ...sources].map(withoutStream))
+  const items = old.items.filter((i) => needed.has(withoutStream(i.role)))
+  // While facts of a removed item exist, its scope keeps the version, so new facts never join them.
+  const used = new Set([...items.map((i) => i.role), ...sources].map(scopeOf))
+  return {
+    ...old,
+    items,
+    versions: Object.fromEntries(Object.entries(old.versions).filter(([scope]) => used.has(scope))),
+    review: old.review.filter((id) => items.some((i) => i.id === id)),
+  }
+}
+
 export function planOf({ items, ids, versions, review }: Selection): Plan {
   const all = ids.map(needOf)
   const roles = new Set(all.flatMap((n) => n.roles))
@@ -192,10 +213,7 @@ function revise(old: Selection, items: Confirmed[], today: Temporal.PlainDate | 
     versions[scope] = current
     // A version that starts tomorrow has no facts yet, so it can still change.
     if (changed && today && current.start <= today.toString())
-      versions[scope] = {
-        version: current.version + 1,
-        start: today.add({ days: 1 }).toString(),
-      }
+      versions[scope] = { version: current.version + 1, start: today.add({ days: 1 }).toString() }
   }
   return versions
 }
@@ -207,7 +225,10 @@ function select(
   ids: string[],
   today: Temporal.PlainDate | null,
 ): Selection {
+  // A manual inventory has no registry ids, but the known one still follows a rename.
+  const known = new Map(old.items.map((i) => [i.id, i.registryId]))
   const chosen = confirm(items)
+  for (const item of chosen) item.registryId ??= known.get(item.id) ?? null
   ids.forEach(needOf)
   const kept = chosen.filter((a) => old.items.some((b) => a.id === b.id && sameEntity(a, b)))
   return {
@@ -303,6 +324,7 @@ function factTable(db: Database) {
     ORDER BY date, metric, version`)
   const measured = db.prepare(`SELECT ${columns}, live FROM facts WHERE numerator IS NOT NULL`)
   const first = db.prepare('SELECT min(date) AS date FROM facts WHERE numerator IS NOT NULL')
+  const metrics = db.prepare('SELECT DISTINCT metric FROM facts')
   const expire = db.prepare('DELETE FROM facts WHERE date < ?')
   const remove = db.prepare('DELETE FROM facts WHERE metric = ?')
 
@@ -320,6 +342,7 @@ function factTable(db: Database) {
     read: (from: string, to: string) => range.all(from, to).map((row) => ({ ...row }) as Fact),
     measured: () =>
       new Map(measured.all().map((row) => [factKey(row as Fact), row.live === 1] as const)),
+    metrics: () => metrics.all().map((row) => row.metric as string),
     earliest: () => (first.get()?.date ?? null) as string | null,
     expire: (before: string) => void expire.run(before),
     remove: (metric: string) => void remove.run(metric),
@@ -340,6 +363,44 @@ function stateTable(db: Database) {
   }
 }
 
+/** The times at which the owner paused and resumed, in turn, in epoch milliseconds. */
+function pauseLog({ get, set }: ReturnType<typeof stateTable>, now: () => number) {
+  const times = () => get<number[]>('pauses', [])
+  const paused = () => times().length % 2 === 1
+  return {
+    paused,
+    /** Returns whether this changed anything. */
+    setPaused: (value: boolean) => {
+      if (paused() === value) return false
+      set('pauses', [...times(), now()])
+      return true
+    },
+    pausedIn: ({ start, end }: Window) =>
+      times().some((t, i, all) => i % 2 === 0 && t < end && (all[i + 1] ?? Infinity) >= start),
+  }
+}
+
+/** The selection, and its changes. Each returns whether it changed anything. */
+function selectionTable({ get, set }: ReturnType<typeof stateTable>, now: () => number) {
+  const none: Selection = { items: [], ids: [], versions: {}, review: [] }
+  const selection = () => get('selection', none)
+  const zone = () => get<string | null>('zone', null)
+  const replace = (next: Selection) => {
+    if (JSON.stringify(next) === JSON.stringify(selection())) return false
+    set('selection', next)
+    return true
+  }
+  return {
+    selection,
+    zone,
+    save: (items: Item[], ids: string[]) => {
+      const local = zone()
+      return replace(select(selection(), items, ids, local ? localDate(now(), local) : null))
+    },
+    matchInventory: (inventory: Inventory) => replace(match(selection(), inventory)),
+  }
+}
+
 function transact(db: Database, work: () => void) {
   db.exec('BEGIN IMMEDIATE')
   try {
@@ -355,25 +416,19 @@ function transact(db: Database, work: () => void) {
 type Imported = { at: number | null; failed: string[] }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
-const same = (a: Selection, b: Selection) => JSON.stringify(a) === JSON.stringify(b)
 
 export function openStore(path: string, now: () => number = Date.now): Store {
   const db = openDatabase(path)
   const facts = factTable(db)
-  const { get, set } = stateTable(db)
+  const table = stateTable(db)
+  const { get, set } = table
+  const { paused, setPaused, pausedIn } = pauseLog(table, now)
+  const { selection, zone, save, matchInventory } = selectionTable(table, now)
   const listeners = new Set<() => void>()
   const changed = () => {
     for (const listener of listeners) listener()
   }
-  const selection = () =>
-    get<Selection>('selection', { items: [], ids: [], versions: {}, review: [] })
   const imported = () => get<Imported>('import', { at: null, failed: [] })
-  const paused = () => get('paused', false)
-  const setPaused = (value: boolean) => {
-    if (paused() === value) return
-    set('paused', value)
-    changed()
-  }
   const active = () => !paused() && planOf(selection()).items.length > 0
 
   const store: Store = {
@@ -391,27 +446,15 @@ export function openStore(path: string, now: () => number = Date.now): Store {
     expire: facts.expire,
     checkpoint: () => get<number | null>('checkpoint', null),
 
-    saveSelection: (items, ids) => {
-      const zone = store.zone()
-      const old = selection()
-      const next = select(old, items, ids, zone ? localDate(now(), zone) : null)
-      if (same(old, next)) return
-      set('selection', next)
-      changed()
-    },
+    saveSelection: (items, ids) => void (save(items, ids) && changed()),
     selection,
-    matchInventory: (inventory) => {
-      const old = selection()
-      const next = match(old, inventory)
-      if (same(old, next)) return false
-      set('selection', next)
-      return true
-    },
+    matchInventory,
     setZone: (zone) => set('zone', zone),
-    zone: () => get<string | null>('zone', null),
+    zone,
 
-    pause: () => setPaused(true),
-    resume: () => setPaused(false),
+    pause: () => void (setPaused(true) && changed()),
+    resume: () => void (setPaused(false) && changed()),
+    pausedIn,
     deleteStory: (id) => {
       const own = needOf(id).facts
       const old = selection()
@@ -419,7 +462,7 @@ export function openStore(path: string, now: () => number = Date.now): Store {
       const kept = planOf(next).metrics
       transact(db, () => {
         for (const metric of own) if (!kept.has(metric)) facts.remove(metric)
-        set('selection', next)
+        set('selection', prune(next, facts.metrics()))
       })
       changed()
     },
@@ -431,9 +474,7 @@ export function openStore(path: string, now: () => number = Date.now): Store {
 
     active,
     connected: false,
-    finishImport: (at, failed) => {
-      set('import', { at: failed.length ? imported().at : at, failed })
-    },
+    finishImport: (at, failed) => set('import', { at: failed.length ? imported().at : at, failed }),
     status: () => {
       const last = imported()
       const running = store.connected ? 'collecting' : 'offline'

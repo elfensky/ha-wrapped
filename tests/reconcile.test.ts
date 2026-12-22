@@ -54,7 +54,8 @@ describe('history', () => {
       '2026-12-13T00:00',
       '2026-12-12T00:00',
     ])
-    expect(house.requests.at(-1)?.from).toBe('2026-11-30T00:00')
+    // Seven empty days in a row end the walk.
+    expect(house.requests.at(-1)?.from).toBe('2026-11-24T00:00')
     expect(db.status()).toMatchObject({
       lastImport: new Date(at('2026-12-14T12:00')).toISOString(),
       earliest: '2026-12-01',
@@ -108,11 +109,85 @@ describe('history', () => {
     await clock.to('2026-12-15T03:16')
     // 14 December has live evidence. The dates between have facts.
     const days = house.requests.map((r) => r.from.slice(8, 10))
-    expect(days).toEqual(['13', '12', '11', '10', '09', '08', '04', '30'])
+    const empty = ['30', '29', '28', '27', '26', '25', '24']
+    expect(days).toEqual(['13', '12', '11', '10', '09', '08', '04', ...empty])
     expect(presence(db, '2026-12-10')).toMatchObject({ numerator: hours(2) })
     expect(presence(db, '2026-12-04')).toMatchObject({ numerator: hours(1) })
     expect(db.status().failedDates).toEqual([])
     expect(db.status().lastImport).not.toBeNull()
+  })
+
+  it.each([
+    [6, true],
+    [7, false],
+  ])('after %i days without any evidence, reads older days: %s', async (length, older) => {
+    const { house, db, run } = await collecting('2026-12-14T12:00', [desk], ['presence:office'])
+    const back = Temporal.PlainDate.from('2026-12-03').add({ days: length }).toString()
+    house.past(desk, {
+      '2026-12-01T00:00': 'on',
+      '2026-12-03T00:00': null,
+      [`${back}T00:00`]: 'on',
+    })
+    await run()
+    await settle()
+    expect(presence(db, back)).toMatchObject({ numerator: hours(24) })
+    expect(presence(db, '2026-12-02') !== undefined).toBe(older)
+  })
+
+  it('does not add up gaps on both sides of a day with evidence', async () => {
+    const { clock, house, db, run } = await collecting(
+      '2026-12-20T12:00',
+      [desk],
+      ['presence:office'],
+    )
+    house.past(desk, {
+      '2026-12-01T00:00': 'on',
+      '2026-12-04T00:00': null,
+      '2026-12-08T00:00': 'on',
+      '2026-12-09T00:00': null,
+      '2026-12-13T00:00': 'on',
+    })
+    house.failing = (w) => w.start === at('2026-12-03T00:00')
+    await run()
+    await settle()
+    expect(presence(db, '2026-12-02')).toMatchObject({ numerator: hours(24) })
+    expect(presence(db, '2026-12-03')).toBeUndefined()
+    // The day between the gaps now has a fact, so the next walk skips it.
+    house.failing = () => false
+    await clock.to('2026-12-21T04:00')
+    expect(presence(db, '2026-12-03')).toMatchObject({ numerator: hours(24) })
+  })
+
+  it('never fills a date with a pause, also after a restart', async () => {
+    const items = [desk, meter]
+    const ids = ['presence:office', 'grid']
+    const { clock, house, db, run } = await collecting('2026-12-10T12:00', items, ids)
+    house.past(desk, { '2026-12-01T00:00': 'on' })
+    house.use(meter, '2026-12-01T00:00', '2026-12-20T00:00', 1)
+    const stop = await run()
+    await clock.to('2026-12-10T13:00')
+    db.pause()
+    await clock.to('2026-12-12T09:00')
+    stop()
+    db.resume()
+    // A second pause, shorter than a minute.
+    await clock.to('2026-12-14T09:00')
+    db.pause()
+    db.resume()
+    await clock.to('2026-12-16T12:00')
+    await run()
+    await clock.to('2026-12-17T04:00')
+    const measured = (date: string) => {
+      const { grid, 'presence:office': office } = factsOn(db, date)
+      return [grid?.numerator ?? null, office?.validSeconds ?? null]
+    }
+    expect(measured('2026-12-09')).toEqual([24, hours(24)])
+    expect(measured('2026-12-10')).toEqual([null, hours(1)])
+    expect(measured('2026-12-11')).toEqual([null, null])
+    expect(measured('2026-12-12')).toEqual([null, null])
+    expect(measured('2026-12-13')).toEqual([24, hours(24)])
+    expect(measured('2026-12-14')).toEqual([null, null])
+    expect(measured('2026-12-15')).toEqual([24, hours(24)])
   })
 
   it('stops asking when Home Assistant refuses every day', async () => {
@@ -243,6 +318,37 @@ describe('grid', () => {
     expect(house.requests.filter((r) => r.ids.includes(meter.id)).length).toBeLessThan(6)
     await clock.to('2026-12-14T23:00')
     expect(factsOn(db, '2026-12-14')).not.toHaveProperty('grid')
+  })
+
+  it('reads years behind a gap of days that an earlier import left', async () => {
+    const { clock, house, db, run } = await collecting('2026-12-14T12:00', [meter], ['grid'])
+    house.use(meter, '2025-01-01T00:00', '2026-11-01T00:00', 1)
+    house.use(meter, '2026-11-15T00:00', '2026-12-16T00:00', 1)
+    house.failing = (w) => w.start < at('2026-09-01T00:00')
+    await run()
+    await settle()
+    expect(db.status().earliest).toBe('2026-09-08')
+    house.failing = () => false
+    await clock.to('2026-12-15T04:00')
+    expect(db.status().earliest).toBe('2025-01-01')
+  })
+
+  it('rebuilds from the right meter after the wrong one was deleted', async () => {
+    const solar = sensor('sensor.solar', 'grid', { unit: 'kWh' })
+    const ids = ['grid', 'gridNight']
+    const { clock, house, db, run } = await collecting('2026-12-12T12:00', [solar], ids)
+    house.inventory.push(meter)
+    house.use(solar, '2024-01-01T00:00', '2026-12-15T00:00', 9)
+    house.use(meter, '2024-06-01T00:00', '2026-12-15T00:00', 0.5)
+    await run()
+    await clock.to('2026-12-14T12:00')
+    expect(factsOn(db, '2024-02-01').grid?.numerator).toBe(216)
+    for (const id of ids) db.deleteStory(id)
+    db.saveSelection([meter], ids)
+    await clock.to('2026-12-14T12:01')
+    expect(db.status().earliest).toBe('2024-06-01')
+    for (const date of ['2024-06-02', '2025-07-01', '2026-12-13'])
+      expect(factsOn(db, date).grid).toMatchObject({ numerator: 12, mappingVersion: 1 })
   })
 
   it('completes yesterday when its last hour arrives', async () => {

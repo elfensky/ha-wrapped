@@ -184,6 +184,12 @@ describe('selection', () => {
     })
   })
 
+  it('keeps a known registry id when the registry is denied', () => {
+    db.saveSelection([{ ...desk, registryId: null }, air, meter, washer], ids)
+    expect(db.selection().items[0]?.registryId).toBe(desk.registryId)
+    expect(versions()[':office']?.version).toBe(1)
+  })
+
   it('starts a new version for another profile and for a cycle state instead of a plug', () => {
     const profile = { startWatts: 20, idleWatts: 5 }
     db.saveSelection([desk, air, meter, { ...washer, profile }], ids)
@@ -264,6 +270,45 @@ describe('owner actions', () => {
     expect(() => db.deleteStory('invented')).toThrow(/story/)
   })
 
+  it('forgets a wrong choice when its facts are gone', () => {
+    db.setZone(zone)
+    db.saveSelection([meter, bell], ['grid', 'gridNight', 'doorbell'])
+    db.put(fact({ metric: 'grid' }), fact({ metric: 'doorbell' }))
+    db.matchInventory({ mode: 'registry', items: [bell] })
+    expect(db.status().review).toEqual([meter.id])
+    db.deleteStory('grid')
+    expect(db.selection().items).toHaveLength(2)
+    db.deleteStory('gridNight')
+    expect(db.selection()).toMatchObject({ items: [{ id: bell.id }], review: [] })
+    expect(db.selection().versions).toEqual({ doorbell: { version: 1, start: '' } })
+  })
+
+  it('keeps an item, and the version of a scope, while facts of it remain', () => {
+    db.setZone(zone)
+    db.saveSelection([desk, air, bell, flap], ['presence:office', 'air:office', 'doorbell', 'flap'])
+    db.put(fact({ metric: 'air:office' }), fact({ metric: 'doorbell' }))
+    // The air story is deselected, and the doorbell removed. The facts of both stay.
+    db.saveSelection([desk, air, flap], ['presence:office', 'flap'])
+    db.deleteStory('presence:office')
+    db.deleteStory('flap')
+    expect(db.selection().items.map((i) => i.id)).toEqual([air.id])
+    expect(db.selection().versions).toEqual({
+      ':office': { version: 1, start: '' },
+      doorbell: { version: 2, start: '2026-12-15' },
+    })
+  })
+
+  it('knows the dates of a pause, however short, and of one that goes on', () => {
+    clock.time = w.start
+    db.pause()
+    db.resume()
+    const [before, after] = [dayOf('2026-12-13'), dayOf('2026-12-15')]
+    expect([before, w, after].map(db.pausedIn)).toEqual([false, true, false])
+    clock.time = w.end - 1
+    db.pause()
+    expect([before, w, after].map(db.pausedIn)).toEqual([false, true, true])
+  })
+
   it('keeps a pause and the selection in the file', () => {
     const path = join(folder, 'a.db')
     const first = openStore(path, clock.now)
@@ -293,9 +338,12 @@ describe('owner actions', () => {
     expect(has('2025-05-05')).toBe(true)
     file.deleteStory('presence:secretroom')
     expect(has('2025-')).toBe(false)
-    expect(has('Secretlabel')).toBe(true)
+    const words = ['secretroom', 'secretentity', 'Secretlabel']
+    expect(words.filter(has)).toEqual([])
+    file.saveSelection([secret], ['presence:secretroom'])
+    expect(words.filter(has)).toEqual(words)
     file.reset()
-    expect(['secretroom', 'secretentity', 'Secretlabel'].filter(has)).toEqual([])
+    expect(words.filter(has)).toEqual([])
     expect(file.status()).toMatchObject({ state: 'idle', earliest: null })
     file.close()
   })
