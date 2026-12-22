@@ -1,0 +1,11 @@
+# The demo: a fictional home, without storage. README.md tells how to connect a real home.
+services:
+  wrapped:
+    build: .
+    # The service has no login of its own. Never remove the address in front of the port.
+    ports:
+      - '127.0.0.1:8080:8080'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    restart: unless-stopped
