@@ -1,6 +1,7 @@
+import { split } from './catalogue.ts'
 import type { Source } from './ha.ts'
 import { reduceDay, type Fact, type Observation } from './measure.ts'
-import { factKey, planOf, scopeOf, split, type Confirmed, type Plan, type Store } from './store.ts'
+import { factKey, planOf, scopeOf, type Confirmed, type Plan, type Store } from './store.ts'
 import { localDate, midnight, type Window } from './time.ts'
 
 /** Facts older than this expire, and are never imported. */

@@ -1,0 +1,239 @@
+import type { Item, Kind } from './ha.ts'
+import { isEnergyUnit, isPowerUnit } from './history.ts'
+import type { Profile } from './measure.ts'
+
+export type Match = {
+  /** A story id with its scope, or the bare story id while no scope is known. */
+  id: string
+  status: 'ready' | 'confirm' | 'missing'
+  /** The devices that the story reads or asks about. */
+  aliases: string[]
+  /** One sentence without an entity id, a room or a label. */
+  reason: string
+}
+
+type Need = {
+  roles: string[]
+  facts: string[]
+  /** One role is not enough. */
+  together?: true
+  missing: string
+}
+
+const GRID = 'Needs an energy meter in kWh that measures the grid import.'
+const BELL = 'Needs a doorbell that reports each press.'
+const FLAP = 'Needs a contact sensor on a pet flap.'
+
+export const needs: Record<string, Need> = {
+  presence: {
+    roles: ['presence'],
+    facts: ['presence'],
+    missing: 'Needs a presence or occupancy sensor.',
+  },
+  motionNights: {
+    roles: ['motion'],
+    facts: ['motionNights'],
+    missing: 'Needs a motion sensor.',
+  },
+  grid: { roles: ['grid'], facts: ['grid'], missing: GRID },
+  gridNight: { roles: ['grid'], facts: ['gridNight', 'grid'], missing: GRID },
+  air: { roles: ['co2'], facts: ['air'], missing: 'Needs a CO₂ sensor in ppm.' },
+  airGap: {
+    roles: ['co2', 'presence'],
+    facts: ['airGap.occupied', 'airGap.clear'],
+    together: true,
+    missing: 'Needs a CO₂ sensor and a presence sensor in the same room.',
+  },
+  cycles: {
+    roles: ['cycle', 'plug'],
+    facts: ['cycles'],
+    missing: 'Needs an appliance that reports its cycle, or a power plug on it.',
+  },
+  doorbell: { roles: ['doorbell'], facts: ['doorbell'], missing: BELL },
+  quiet: { roles: ['doorbell'], facts: ['doorbell'], missing: BELL },
+  flap: { roles: ['flap'], facts: ['flap'], missing: FLAP },
+  flapNight: { roles: ['flap'], facts: ['flapNight', 'flap'], missing: FLAP },
+}
+
+// '@' separates a version in a summary id.
+export const validRole =
+  /^((presence|motion)(:[^:#@]+)?(#.+)?|(co2|grid|plug|cycle|doorbell|flap)(:[^:#@]+)?)$/
+
+export const withoutStream = (role: string) => role.replace(/#.*/, '')
+
+/** The kind and the ':scope', which can be empty, of a role or a story id. */
+export function split(name: string): [kind: string, scope: string] {
+  const base = withoutStream(name)
+  const [kind = ''] = base.split(':')
+  return [kind, base.slice(kind.length)]
+}
+
+type Rule = {
+  kind: Kind
+  /** What an entity of kind 'other' must be. */
+  domains: string[]
+  unit: (unit: string | null) => boolean
+  /** The role needs a scope. */
+  named?: true
+  /** What the owner must do before the role is confirmed. A clear kind has none. */
+  question?: string
+}
+
+const ROOM = 'Name the room of the sensor.'
+const CHOOSE = 'Choose one device, because two selected devices have the same role.'
+const READY = 'The selected devices measure what this story needs.'
+
+const unitless = (unit: string | null) => !unit
+const binary = { domains: ['binary_sensor'], unit: unitless }
+
+const rules: Record<string, Rule> = {
+  presence: { kind: 'presence', ...binary, named: true, question: ROOM },
+  motion: { kind: 'motion', ...binary, named: true, question: ROOM },
+  co2: {
+    kind: 'co2',
+    domains: ['sensor'],
+    unit: (unit) => unit === 'ppm',
+    named: true,
+    question: ROOM,
+  },
+  grid: {
+    kind: 'energy',
+    domains: ['sensor'],
+    unit: isEnergyUnit,
+    question: 'Confirm that the energy meter measures grid import, not export or one appliance.',
+  },
+  plug: {
+    kind: 'power',
+    domains: ['sensor'],
+    unit: isPowerUnit,
+    named: true,
+    question: 'Name the appliance on the power plug, and set its start and idle power.',
+  },
+  cycle: { kind: 'cycle', domains: ['sensor', 'binary_sensor'], unit: unitless },
+  doorbell: {
+    kind: 'doorbell',
+    domains: ['event', 'binary_sensor'],
+    unit: unitless,
+  },
+  flap: { kind: 'contact', ...binary, question: 'Confirm that the contact is on a pet flap.' },
+}
+
+// The browser and the store hold profiles as JSON, so the types prove nothing.
+const validProfile = ({ startWatts, idleWatts }: Partial<Profile> = {}) =>
+  Number.isFinite(startWatts) &&
+  Number.isFinite(idleWatts) &&
+  idleWatts! > 0 &&
+  startWatts! >= idleWatts!
+
+/** What a selected item can be, or null when it fits no story. */
+function judge(item: Item) {
+  if (item.selected !== true || (item.role && !validRole.test(item.role))) return null
+  const [kind, scope] = item.role
+    ? split(item.role)
+    : [Object.keys(rules).find((k) => rules[k]!.kind === item.kind) ?? '', '']
+  const rule = rules[kind]
+  if (!rule?.unit(item.unit)) return null
+  const domain = item.id.split('.')[0]!
+  if (item.kind !== rule.kind && !(item.kind === 'other' && rule.domains.includes(domain)))
+    return null
+  const confirmed =
+    !!item.role &&
+    (!rule.named || scope.slice(1).trim() !== '') &&
+    (kind !== 'plug' || validProfile(item.profile))
+  return { kind, scope, confirmed, question: rule.question }
+}
+
+/** Whether the item is selected, and has all that its role needs. */
+export const isConfirmed = (item: Item) => judge(item)?.confirmed === true
+
+// The full-width twin of each reserved character looks the same, and keeps two names apart.
+const scopeFrom = (name: string) =>
+  name.trim().replace(/[:#@]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0))
+
+function unique(name: string, taken: Set<string>): string {
+  let result = name
+  for (let n = 2; taken.has(result); n++) result = `${name} ${n}`
+  taken.add(result)
+  return result
+}
+
+/**
+ * Gives each selected item of an unambiguous kind its role. An item that has a role keeps it,
+ * because a changed scope would start a new mapping version.
+ */
+export function assignRoles(items: Item[]): Item[] {
+  const result = items.map((item) => ({ ...item }))
+  const selected = result.filter((i) => i.selected === true)
+  const open = selected.filter((i) => !i.role)
+  const roles = new Set(selected.flatMap((i) => i.role ?? []))
+  for (const item of open) {
+    const room = scopeFrom(item.area ?? '')
+    if (!room) continue
+    if (item.kind === 'co2') item.role = `co2:${room}`
+    if (item.kind === 'presence' || item.kind === 'motion')
+      item.role = unique(`${item.kind}:${room}#${item.id}`, roles)
+  }
+  // A scope has one mapping version, so a device named after a room must not share it.
+  const scopes = new Set(selected.map((i) => split(i.role ?? '')[1].slice(1)))
+  for (const item of open)
+    if (item.kind === 'doorbell' || item.kind === 'cycle')
+      item.role = `${item.kind}:${unique(scopeFrom(item.label) || item.id, scopes)}`
+  return result
+}
+
+/** Temporary names of the selected items, such as 'co2-1', in the given order. */
+export function aliasesOf(items: Item[]): Map<string, Item> {
+  const counts = new Map<Kind, number>()
+  return new Map(
+    items
+      .filter((i) => i.selected === true)
+      .map((item) => {
+        const count = (counts.get(item.kind) ?? 0) + 1
+        counts.set(item.kind, count)
+        return [`${item.kind}-${count}`, item]
+      }),
+  )
+}
+
+type Candidate = NonNullable<ReturnType<typeof judge>> & {
+  alias: string
+  role: string | null | undefined
+}
+
+/** One scope of a story. Null when the scope lacks a device. */
+function matchScope(id: string, need: Need, own: Candidate[], all: Candidate[]): Match | null {
+  const [story, scope] = split(id)
+  // Without a room, any other device of the home can still turn out to be in the same one.
+  const near = scope ? own : all
+  if (need.together && !need.roles.every((role) => near.some((c) => c.kind === role))) return null
+  // A cycle state beats a plug profile, as in the store.
+  const cycles = own.filter((c) => c.kind === 'cycle')
+  const sources = story === 'cycles' && cycles.length ? cycles : own
+  // A device without a role does not hold up one that has it.
+  const assigned = sources.filter((c) => c.role)
+  const used = assigned.length ? assigned : sources
+  const open = used.find((c) => !c.confirmed)
+  const shared = new Set(assigned.map((c) => c.role)).size < assigned.length
+  return {
+    id,
+    status: open || shared ? 'confirm' : 'ready',
+    aliases: used.map((c) => c.alias),
+    reason: shared ? CHOOSE : (open?.question ?? READY),
+  }
+}
+
+/** Which stories the selected items can tell. Works offline, and never guesses a role. */
+export function match(items: Item[]): Match[] {
+  const candidates = [...aliasesOf(assignRoles(items))].flatMap(([alias, item]): Candidate[] => {
+    const judged = judge(item)
+    return judged ? [{ ...judged, alias, role: item.role }] : []
+  })
+  return Object.entries(needs).flatMap(([story, need]) => {
+    const all = candidates.filter((c) => need.roles.includes(c.kind))
+    const matches = [...Map.groupBy(all, (c) => c.scope)].flatMap(
+      ([scope, own]) => matchScope(story + scope, need, own, all) ?? [],
+    )
+    const none: Match = { id: story, status: 'missing', aliases: [], reason: need.missing }
+    return matches.length ? matches : [none]
+  })
+}

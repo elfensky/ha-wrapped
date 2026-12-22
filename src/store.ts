@@ -1,4 +1,5 @@
 import { Database } from 'node:sqlite'
+import { needs, split, validRole, withoutStream } from './catalogue.ts'
 import type { Inventory, Item } from './ha.ts'
 import type { Fact, Profile, Quality } from './measure.ts'
 import { localDate, type Window } from './time.ts'
@@ -86,35 +87,6 @@ export type Store = {
 
 const SCHEMA = 1
 
-type Need = { roles: string[]; facts: string[] }
-
-const needs: Record<string, Need> = {
-  presence: { roles: ['presence'], facts: ['presence'] },
-  motionNights: { roles: ['motion'], facts: ['motionNights'] },
-  grid: { roles: ['grid'], facts: ['grid'] },
-  gridNight: { roles: ['grid'], facts: ['gridNight', 'grid'] },
-  air: { roles: ['co2'], facts: ['air'] },
-  airGap: { roles: ['co2', 'presence'], facts: ['airGap.occupied', 'airGap.clear'] },
-  cycles: { roles: ['cycle', 'plug'], facts: ['cycles'] },
-  doorbell: { roles: ['doorbell'], facts: ['doorbell'] },
-  quiet: { roles: ['doorbell'], facts: ['doorbell'] },
-  flap: { roles: ['flap'], facts: ['flap'] },
-  flapNight: { roles: ['flap'], facts: ['flapNight', 'flap'] },
-}
-
-// '@' separates a version in a summary id.
-const validRole =
-  /^((presence|motion)(:[^:#@]+)?(#.+)?|(co2|grid|plug|cycle|doorbell|flap)(:[^:#@]+)?)$/
-
-const withoutStream = (role: string) => role.replace(/#.*/, '')
-
-/** The kind and the ':scope', which can be empty, of a role or a story id. */
-export function split(name: string): [kind: string, scope: string] {
-  const base = withoutStream(name)
-  const [kind = ''] = base.split(':')
-  return [kind, base.slice(kind.length)]
-}
-
 /**
  * The part of the mapping that shares a version. Roles without a scope have their own, except that
  * co2 reads presence, and a plug and a cycle feed the same fact.
@@ -126,7 +98,7 @@ export function scopeOf(role: string): string {
 
 export const factKey = (f: Fact) => `${f.metric} ${f.mappingVersion} ${f.date}`
 
-function needOf(id: string): Need {
+function needOf(id: string) {
   const [story, scope] = split(id)
   const need = Object.hasOwn(needs, story) ? needs[story] : undefined
   // A summary id with a version is no story id. Without this check, it would match no fact.
@@ -185,7 +157,7 @@ function confirm(items: Item[]): Confirmed[] {
   )
 }
 
-const sameEntity = (a: Item, b: Item) =>
+export const sameEntity = (a: Item, b: Item) =>
   a.registryId && b.registryId ? a.registryId === b.registryId : a.id === b.id
 
 const sameSource = (a: Confirmed, b: Confirmed) =>
@@ -239,14 +211,16 @@ function select(
   }
 }
 
-function match(old: Selection, { mode, items }: Inventory): Selection {
-  const registry = mode === 'registry'
+/** The present entity of a stored item. A stranger can have its old entity id. */
+export const entityOf = (item: Item, { mode, items }: Inventory) =>
+  mode === 'registry' && item.registryId !== null
+    ? items.find((i) => i.registryId === item.registryId)
+    : items.find((i) => i.id === item.id)
+
+function match(old: Selection, inventory: Inventory): Selection {
   const review: string[] = []
   const current = old.items.map((item) => {
-    const byRegistry = registry && item.registryId !== null
-    const found = items.find((i) =>
-      byRegistry ? i.registryId === item.registryId : i.id === item.id,
-    )
+    const found = entityOf(item, inventory)
     if (found) return { ...item, id: found.id }
     review.push(item.id)
     return item
