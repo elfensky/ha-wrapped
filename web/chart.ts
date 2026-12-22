@@ -1,6 +1,6 @@
 import type { Summary } from '../src/stories.ts'
 import { el, svg } from './dom.ts'
-import { amount, binName, binSpan, rangeText, type Range } from './format.ts'
+import { amount, binName, capital, binSpan, rangeText, type Range } from './format.ts'
 
 type Bin = Summary['bins'][number]
 
@@ -28,11 +28,17 @@ function scaleOf({ bins, unit }: Summary) {
 
 type Scale = ReturnType<typeof scaleOf>
 
-/** Text that goes up from a point, so that it fits a narrow bin. */
+// The longest text that goes up is a little shorter.
+const UPRIGHT = 48
+
+/**
+ * Text that goes up from a point, so that it fits a narrow bin. Without the space for it above the
+ * point, it starts at the floor.
+ */
 const upright = (x: string, y: number, text: string) =>
   svg(
     'svg',
-    { x, y, class: 'upright' },
+    { x, y: y < UPRIGHT ? TOP + PLOT - 6 : y, class: 'upright' },
     svg('text', { transform: 'rotate(-90)', dy: '.35em' }, text),
   )
 
@@ -179,12 +185,7 @@ export function table({ bins, unit, title }: Summary, range: Range): HTMLElement
     el(
       'thead',
       {},
-      el(
-        'tr',
-        {},
-        el('th', { scope: 'col' }, span.charAt(0).toUpperCase() + span.slice(1)),
-        el('th', { scope: 'col' }, 'Value'),
-      ),
+      el('tr', {}, el('th', { scope: 'col' }, capital(span)), el('th', { scope: 'col' }, 'Value')),
     ),
     el('tbody', {}, ...bins.map(row)),
   )

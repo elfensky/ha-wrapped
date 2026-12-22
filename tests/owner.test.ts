@@ -222,7 +222,7 @@ describe('the deletion of a story', () => {
   })
 
   it('leaves an empty page after the last story', async () => {
-    await open({ ids: ['grid'], facts })
+    await open({ ids: ['grid'], facts: facts.filter((f) => f.metric === 'grid') })
     click('Delete Grid electricity…')
     await press('Delete Grid electricity')
     expect(headline()).toBe('No story is selected.')

@@ -56,7 +56,20 @@ describe('summarize', () => {
       quality: 'observed',
       lastImport: '2026-12-21T03:15:00+01:00',
       previous: null,
+      exact: true,
     })
+  })
+
+  it('tells whether the value is exact', () => {
+    const share = (below: number) =>
+      summary([fact('air:office', '2026-12-14', below, { denominator: 100_000 })]).get('air:office')
+    expect([0, 1, 50_000, 99_999, 100_000].map((n) => [share(n)?.value, share(n)?.exact])).toEqual([
+      [0, true],
+      [0, false],
+      [50, true],
+      [100, false],
+      [100, true],
+    ])
   })
 
   it('titles stories from scope labels', () => {

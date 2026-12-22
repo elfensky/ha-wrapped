@@ -31,6 +31,8 @@ export function momentText(iso: string | null, zone: string): string {
 
 export const round = (value: number) => Math.round(value * 10) / 10
 
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
 const numberText = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 1 })
 
 const units: Record<string, [one: string, more: string]> = {
@@ -50,9 +52,22 @@ export function amount(value: number, unit: string): string {
   return `${numberText(value)} ${value === 1 ? one : more}`
 }
 
-const parts = { week: 'day', month: 'day', quarter: 'month', year: 'month', decade: 'year' }
+const parts = {
+  week: 'day',
+  month: 'day',
+  quarter: 'month',
+  year: 'month',
+  decade: 'year',
+} as const
 /** What one bin of the period spans. */
 export const binSpan = ({ period }: Pick<Range, 'period'>) => parts[period]
+
+const spanLength = { day: 10, month: 7, year: 4 }
+/** Whether the last bin still runs. A day never does, because the last one is complete. */
+export function isCurrent(range: Range, today: string): boolean {
+  const length = spanLength[binSpan(range)]
+  return range.to.slice(0, length) === today.slice(0, length)
+}
 
 /** The name of a bin outside of a narrow axis: '14 Dec' for the 14th day of a month. */
 export const binName = ({ period, from }: Range, label: string) =>

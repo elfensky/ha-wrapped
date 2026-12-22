@@ -68,16 +68,17 @@ export const currentOf = (entries: Entry[], selected: string) =>
 export const rangeOf = ({ period, from, to }: Recap): Range | null =>
   to === null ? null : { period, from, to }
 
-export function tell(recap: Recap, { summary }: Entry): Caption {
+export function tell(recap: Recap, { id, summary }: Entry): Caption {
   const range = rangeOf(recap)
   if (range) return summary ? captionOf(summary, dayCount(range)) : noData
-  return recap.status.state === 'paused'
+  // Tomorrow has a day of this story only when the collection of it runs now.
+  return recap.status.state === 'collecting' && recap.ids.includes(baseOf(id))
     ? {
-        headline: 'Paused',
-        text: 'No day of this period is complete, and the collection is paused.',
-      }
-    : {
         headline: 'Collecting…',
         text: `The first day of this ${recap.period} is not complete yet. Come back tomorrow.`,
+      }
+    : {
+        headline: 'No completed day yet',
+        text: `This ${recap.period} has no completed day yet.`,
       }
 }

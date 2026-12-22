@@ -14,6 +14,8 @@ export type Summary = {
   quality: Quality
   lastImport: string
   previous: number | null
+  /** Whether `value` is not rounded, so that a 0 or a 100% is a real one. */
+  exact: boolean
 }
 
 export type SummarizeOptions = {
@@ -48,6 +50,7 @@ type Story = {
   wholeDays?: true
   /** Uses only observed days, never estimates. */
   observed?: true
+  /** Not rounded. */
   value: (days: Slot[]) => number | null
 }
 
@@ -66,19 +69,19 @@ const sum =
   (divisor = 1) =>
   (days: Slot[]) => {
     const facts = used(days).map((d) => d.main)
-    return facts.length ? round(components(facts).numerator / divisor) : null
+    return facts.length ? components(facts).numerator / divisor : null
   }
 
 function share(days: Slot[]) {
   const { numerator, denominator } = components(used(days).map((d) => d.main))
-  return percent(numerator, denominator)
+  return denominator > 0 ? (numerator / denominator) * 100 : null
 }
 
 function gap(days: Slot[]) {
   const occupied = components(used(days).map((d) => d.main))
   const clear = components(used(days).flatMap((d) => d.other ?? []))
   if (!occupied.denominator || !clear.denominator) return null
-  return round(occupied.numerator / occupied.denominator - clear.numerator / clear.denominator)
+  return occupied.numerator / occupied.denominator - clear.numerator / clear.denominator
 }
 
 /** The longest run of zeros. A null breaks it, because missing evidence is not silence. */
@@ -241,6 +244,8 @@ const expectedOf = (fact: Fact | undefined, span: number) =>
 const midnightToNightEnd = (date: string, zone: string) =>
   (nightEndOf(date, zone) - midnight(Temporal.PlainDate.from(date), zone)) / 1000
 
+const rounded = (value: number | null) => (value === null ? null : round(value))
+
 function qualityOf(slots: Slot[]): Quality {
   const facts = used(slots).flatMap((d) => [d.main, d.other ?? d.main])
   if (!facts.length) return 'missing'
@@ -283,16 +288,18 @@ export function summarize(
       return newestFirst.map((version, i): Summary => {
         const { slots, whole, coverage } = evidence(story, scope, version, days, current, w.zone)
         const before = evidence(story, scope, version, pastDays, pastFacts, w.zone)
+        const raw = story.value(slots)
+        const value = rounded(raw)
         return {
           id: i ? `${metric}@${version}` : metric,
           title: i ? `${title} (earlier setup, version ${version})` : title,
-          value: story.value(slots),
+          value,
           unit: story.unit,
           bins: groups.map(({ label, includes }) => {
             const inBin = slots.filter((_, day) => includes(days[day]))
             return {
               label,
-              value: story.value(inBin),
+              value: rounded(story.value(inBin)),
               complete: inBin.every((slot) => slot?.complete),
             }
           }),
@@ -300,7 +307,8 @@ export function summarize(
           source: options.sources?.[metric] ?? '',
           quality: qualityOf(slots),
           lastImport: options.lastImport ?? '',
-          previous: past && whole && before.whole ? story.value(before.slots) : null,
+          previous: past && whole && before.whole ? rounded(story.value(before.slots)) : null,
+          exact: value === raw,
         }
       })
     }),

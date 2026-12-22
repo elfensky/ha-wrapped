@@ -2,6 +2,8 @@ import { beforeEach, vi } from 'vitest'
 import { needs, split } from '../src/catalogue.ts'
 import type { Fact } from '../src/measure.ts'
 import type { Status } from '../src/store.ts'
+import { needOf } from '../src/selection.ts'
+import { openStore } from '../src/store.ts'
 import { summarize, type Summary } from '../src/stories.ts'
 import {
   comparisonFor,
@@ -54,7 +56,11 @@ export function reply(period: Period, anchor: string): Recap {
     const at = Temporal.PlainDate.from(f.date).toZonedDateTime(ZONE).epochMilliseconds
     return at >= w.start && at < w.end
   }
-  const chosen = (s: Summary) => ids.includes(s.id.replace(/@\d+$/, ''))
+  const read = ids.flatMap((id) => needOf(id).facts)
+  const isShown = (s: Summary) => {
+    const id = s.id.replace(/@\d+$/, '')
+    return ids.includes(id) || needOf(id).facts.some((f) => !read.includes(f))
+  }
   const from = localDate(window.start, ZONE).toString()
   const current = windowFor(today, period, ZONE, today).start === window.start
   return {
@@ -72,8 +78,21 @@ export function reply(period: Period, anchor: string): Recap {
       previous: before ? facts.filter(inWindow(before)) : undefined,
       sources: Object.fromEntries(ids.map((id) => [id, `Sensor of ${split(id)[0]}`])),
       lastImport: '2026-12-20T02:15:00.000Z',
-    }).filter(chosen),
+    }).filter(isShown),
   }
+}
+
+/** Deletes from the fictional home by the rule of the real store. */
+function deleteStored(id: string) {
+  const db = openStore(':memory:')
+  db.setZone(ZONE)
+  db.saveSelection([], home.ids)
+  db.put(...home.facts)
+  db.deleteStory(id)
+  home.ids = db.selection().ids
+  const all = { start: Date.UTC(2000), end: Date.UTC(2100), zone: ZONE, period: 'day' } as const
+  home.facts = db.read(all)
+  db.close()
 }
 
 /** A summary without a calculation, for a text or a drawing. */
@@ -88,6 +107,7 @@ export const summary = (id: string, more: Partial<Summary> = {}): Summary => ({
   quality: 'observed',
   lastImport: '',
   previous: null,
+  exact: true,
   ...more,
 })
 
@@ -131,9 +151,7 @@ beforeEach(() => {
     pause: vi.fn<Api['pause']>(async (paused) => {
       home.status.state = paused ? 'paused' : 'collecting'
     }),
-    deleteStory: vi.fn<Api['deleteStory']>(async (id) => {
-      home.ids = home.ids.filter((i) => i !== id)
-    }),
+    deleteStory: vi.fn<Api['deleteStory']>(async (id) => deleteStored(id)),
     reset: vi.fn<Api['reset']>(async () => {
       home.ids = []
     }),

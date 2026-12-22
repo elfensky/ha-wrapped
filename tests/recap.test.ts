@@ -211,7 +211,28 @@ describe('before the first completed day', () => {
     home.today = '2026-12-21'
     home.status.state = 'paused'
     await openOffice()
-    expect(headline()).not.toMatch(/Collecting/)
+    expect(headline()).toBe('No completed day yet')
+    expect(page()).not.toMatch(/Collecting|tomorrow/)
+  })
+
+  it.each(['offline', 'idle'] as const)('does not say Collecting while %s', async (state) => {
+    home.today = '2026-12-21'
+    home.status.state = state
+    await openOffice()
+    expect(headline()).toBe('No completed day yet')
+    expect(page()).not.toContain('tomorrow')
+  })
+
+  it('does not say Collecting for a removed story', async () => {
+    await openOffice()
+    home.ids = ['doorbell']
+    api.recap.mockImplementation(async () => reply('week', '2026-12-14'))
+    api.recap.mockResolvedValueOnce({ ...reply('month', ''), to: null, stories: [] })
+    await press('Month')
+    expect(activeStory()).toBe('Office presence')
+    expect(headline()).toBe('No completed day yet')
+    click('Doorbell')
+    expect(headline()).toMatch(/^Collecting/)
   })
 })
 
@@ -238,6 +259,7 @@ describe('stories', () => {
   it('stay selected when the service no longer names them', async () => {
     await openOffice()
     home.ids = ['doorbell']
+    home.facts = home.facts.filter((f) => f.metric === 'doorbell')
     await press('Year')
     expect(activeStory()).toBe('Office presence')
     expect(headline()).toBe('No data for these dates')
@@ -290,6 +312,13 @@ describe('stories', () => {
     expect(headline()).toBe('No story is selected.')
     click('Change setup')
     expect(setup).toHaveBeenCalledOnce()
+  })
+
+  it('show no stored days when there are none', async () => {
+    home.status.earliest = null
+    await open()
+    expect(headline()).toBe('No story is selected.')
+    expect(page()).not.toContain('Stored days exist')
   })
 })
 

@@ -1,9 +1,29 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import type { Summary } from '../src/stories.ts'
-import { captionOf, comparisonOf, coverageOf, highestOf } from '../web/captions.ts'
+import {
+  basisOf,
+  captionOf,
+  comparisonOf,
+  limitOf,
+  coverageOf,
+  highestOf,
+} from '../web/captions.ts'
 import { scene, sceneOf, scenes, type Scene } from '../web/scenes.ts'
-import { click, dates, fact, home, open, page, root, STORIES, summary, text } from './fake-recap.ts'
+import {
+  click,
+  dates,
+  fact,
+  headline,
+  home,
+  open,
+  page,
+  press,
+  root,
+  STORIES,
+  summary,
+  text,
+} from './fake-recap.ts'
 
 const units: Record<string, string> = {
   presence: 'h',
@@ -32,7 +52,7 @@ describe('a caption', () => {
     ['air:Office', 71, 'Office stayed below 1,000 ppm for 71% of the measured time.'],
     ['airGap:Office', 260, 'Office CO₂ was 260 ppm higher with presence.'],
     ['airGap:Office', -20, 'Office CO₂ was 20 ppm lower with presence.'],
-    ['cycles:Washer', 3, 'Washer finished 3 loads.'],
+    ['cycles:Washer', 3, 'Washer ran 3 times.'],
     ['doorbell', 3, '3 rings at the door.'],
     ['quiet', 4, '4 quiet days in a row.'],
     ['flap', 1062, '1,062 swings of the flap.'],
@@ -44,7 +64,7 @@ describe('a caption', () => {
   it.each([
     ['presence:Office', 'Office clocked 1 hour of presence.'],
     ['motionNights:Office', '1 night with motion.'],
-    ['cycles:Washer', 'Washer finished 1 load.'],
+    ['cycles:Washer', 'Washer ran once.'],
     ['doorbell', '1 ring at the door.'],
     ['quiet', '1 quiet day.'],
     ['flap', '1 swing of the flap.'],
@@ -53,10 +73,53 @@ describe('a caption', () => {
     expect(caption(id, 1).text).not.toMatch(/\b1 (hours|nights|loads|presses|days|openings)\b/)
   })
 
+  const zeros: Record<string, [headline: string, text: RegExp]> = {
+    presence: ['Office clocked 0 hours of presence.', /^The measured value rounds to 0\.$/],
+    motionNights: ['No motion measured at night.', /no motion .+ in the measured time\.$/],
+    grid: ['0 kWh from the grid.', /^The measured value rounds to 0\.$/],
+    gridNight: ['0% of the grid import came overnight.', /^That is the measured share/],
+    air: ['Office stayed below 1,000 ppm for 0% of the measured time.', /^This is about CO₂ only/],
+    airGap: ['Office CO₂ had a gap of 0 ppm.', /^This compares the measured averages/],
+    cycles: ['Office: no run measured.', /each time that a run ended/],
+    doorbell: ['No ring measured.', /no press in the measured time/],
+    quiet: ['No quiet day measured.', /^Each day that this story can use had a press\.$/],
+    flap: ['No swing of the flap measured.', /^One opening is not always/],
+    flapNight: ['0% of the flap openings came overnight.', /^That is the measured share/],
+  }
   it.each(STORIES)('of %s claims no more than a measured zero', (story) => {
     const { headline, text } = caption(`${story}:Office`, 0)
-    expect(headline + text).toMatch(/\b0\b|measured/)
-    expect(headline).not.toMatch(/nothing|nobody|never|always/i)
+    expect(headline).toBe(zeros[story]![0])
+    expect(text).toMatch(zeros[story]![1])
+  })
+
+  it.each([
+    ['gridNight', 0, 'About 0% of the grid import came overnight.', '0%'],
+    ['gridNight', 100, 'About 100% of the grid import came overnight.', '100%'],
+    ['air:Office', 0, 'Office stayed below 1,000 ppm for about 0% of the measured time.', '0%'],
+    [
+      'air:Office',
+      100,
+      'Office stayed below 1,000 ppm for about 100% of the measured time.',
+      '100%',
+    ],
+    ['flapNight', 0, 'About 0% of the flap openings came overnight.', '0%'],
+    ['airGap:Office', 0, 'Office CO₂ had a gap of about 0 ppm.', '0 ppm'],
+  ])('of %s says that %d is rounded, unless it is exact', (id, value, headline, n) => {
+    const rounded = caption(id, value, { exact: false })
+    expect(rounded.headline).toBe(headline)
+    expect(rounded.text).toContain(`The value rounds to ${n}.`)
+    const exact = caption(id, value)
+    expect(exact.headline + exact.text).not.toMatch(/about \d|rounds/i)
+    expect(caption(id, 17, { exact: false }).text).not.toContain('rounds')
+  })
+
+  it('of an appliance says what the data proves, and no more', () => {
+    expect(caption('cycles:Washer', 3).text).toBe(
+      'This counts each time that a run ended. It cannot tell whether the program finished.',
+    )
+    expect(basisOf('cycles:Washer')).toBe('Counts each run that ended.')
+    expect(limitOf('cycles:Washer')).toMatch(/ended.+power plug is an estimate\.$/)
+    expect(limitOf('cycles:Washer')).not.toContain('completed')
   })
 
   it('gives a daily average only for more than one day, all fully measured', () => {
@@ -66,11 +129,11 @@ describe('a caption', () => {
     expect(caption('grid', 60, { bins: bins(60, null) }).text).not.toContain('average')
   })
 
-  it('says that data is missing, or that it is not enough', () => {
-    expect(caption('air:Office', null, { coverage: 0 }).headline).toBe('No data for these dates')
-    expect(caption('airGap:Office', null, { coverage: 80 }).headline).toBe(
-      'Not enough data for these dates',
-    )
+  it.each([0, 80])('without a value never says that nothing was measured, at %d%', (coverage) => {
+    expect(caption('airGap:Office', null, { coverage })).toEqual({
+      headline: 'Not enough data for these dates',
+      text: 'These dates do not have all that this story needs.',
+    })
   })
 })
 
@@ -147,7 +210,63 @@ describe('the scenes', () => {
   })
 })
 
+describe('days that the story cannot use', () => {
+  const week = dates('2026-12-14', '2026-12-19')
+  const notEnough = () => {
+    expect(headline()).toBe('Not enough data for these dates')
+    expect(page()).toContain('These dates do not have all that this story needs.')
+    expect(page()).toContain('Measured and used0% of the expected time')
+    expect(page()).not.toContain('Nothing was measured')
+  }
+
+  it('are not called unmeasured after one hour offline a day', async () => {
+    const offline = { validSeconds: 82_800 }
+    const facts = week.flatMap((date) => [
+      fact('grid', date, 6, offline),
+      fact('gridNight', date, 1, { denominator: 6, validSeconds: 18_000, expectedSeconds: 18_000 }),
+    ])
+    await open({ ids: ['gridNight'], facts })
+    notEnough()
+  })
+
+  it('are not called unmeasured when they come from imported history', async () => {
+    const facts = week.map((date) => fact('doorbell', date, 0, { quality: 'estimated' }))
+    await open({ ids: ['quiet'], facts })
+    notEnough()
+  })
+
+  it('differ from a story without stored data', async () => {
+    await open({ ids: ['quiet'] })
+    expect(headline()).toBe('No data for these dates')
+    expect(page()).toContain('This story has no stored data for these dates.')
+  })
+})
+
 describe('the numbers on the page', () => {
+  it('say so far when the highest month or year still runs', async () => {
+    const facts = dates('2026-10-01', '2026-12-19').map((date) =>
+      fact('flap', date, date < '2026-12' ? 1 : 9),
+    )
+    await open({ ids: ['flap'], facts })
+    click('See the numbers ↓')
+    await press('Quarter')
+    expect(page()).toContain('Highest month with full dataDec so far, 171 openings')
+    home.facts = home.facts.map((f) => (f.date < '2026-11' ? { ...f, numerator: 9 } : f))
+    await press('Year')
+    await press('Quarter')
+    expect(page()).toContain('Highest month with full dataOct, 279 openings')
+  })
+
+  it('call the last month whole on the first day of the next one', async () => {
+    const facts = dates('2026-10-01', '2026-11-30').map((date) =>
+      fact('flap', date, date < '2026-11' ? 1 : 9),
+    )
+    await open({ ids: ['flap'], facts, today: '2026-12-01' })
+    click('See the numbers ↓')
+    await press('Quarter')
+    expect(page()).toContain('Highest month with full dataNov, 270 openings')
+  })
+
   it('come with an estimate, the coverage, the source, the import and the limits', async () => {
     const more = { quality: 'estimated', validSeconds: 43_200 } as const
     home.facts = dates('2026-12-14', '2026-12-19').map((d) => fact('flap', d, 2, more))

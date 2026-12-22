@@ -1,12 +1,13 @@
 import { needs, split } from '../src/catalogue.ts'
 import type { Summary } from '../src/stories.ts'
-import { amount, round } from './format.ts'
+import { amount, capital, round } from './format.ts'
+import { placeOf } from './samples.ts'
 
 export type Caption = { headline: string; text: string }
 
 type Told = {
   value: number
-  /** The value with its unit. */
+  /** The value with its unit, and with 'about' where a rounded value would read as exact. */
   n: string
   /** The room or the appliance of the story. */
   name: string
@@ -65,21 +66,23 @@ const stories: Record<string, Story> = {
     basis: 'Divides the hours below 1,000 ppm by the hours measured, not by all hours.',
   },
   airGap: {
-    tell: ({ value, name }) => ({
+    tell: ({ value, n, name }) => ({
       headline: value
         ? `${name} CO₂ was ${amount(Math.abs(value), 'ppm')} ${value > 0 ? 'higher' : 'lower'} with presence.`
-        : `${name} CO₂ had a gap of 0 ppm.`,
+        : `${name} CO₂ had a gap of ${n}.`,
       text: 'This compares the measured averages with and without presence. It does not prove the cause.',
     }),
     basis:
       'Subtracts the average over the hours measured without presence from the average with presence. It needs both.',
   },
   cycles: {
-    tell: ({ value, n, name }) => ({
-      headline: value ? `${name} finished ${n}.` : `${name}: no finished load measured.`,
-      text: 'Only completed runs count. An interrupted one gets no credit.',
+    tell: ({ value, name }) => ({
+      headline: !value
+        ? `${name}: no run measured.`
+        : `${name} ran ${value === 1 ? 'once' : `${value.toLocaleString('en-US')} times`}.`,
+      text: 'This counts each time that a run ended. It cannot tell whether the program finished.',
     }),
-    basis: 'Counts completed runs in the measured time.',
+    basis: 'Counts each run that ended.',
   },
   doorbell: {
     tell: ({ value, n }) => ({
@@ -133,29 +136,32 @@ export const limitOf = (id: string) => needs[kindOf(id)]!.shows
 
 const isWhole = ({ bins }: Summary) => bins.every((bin) => bin.complete)
 
+/** For a story without a summary. */
 export const noData: Caption = {
   headline: 'No data for these dates',
-  text: 'Nothing was measured, so this page stays blank.',
+  text: 'This story has no stored data for these dates.',
 }
 
 /** The headline and the sentence of a story over a number of days. They say only what it proves. */
 export function captionOf(summary: Summary, days: number): Caption {
-  const { id, value, unit, coverage } = summary
+  const { id, value, unit, exact } = summary
+  // Days that the story cannot use do not add to the coverage, so 0% does not mean unmeasured.
   if (value === null)
-    return coverage > 0
-      ? {
-          headline: 'Not enough data for these dates',
-          text: 'Something was measured, but not all that this story needs.',
-        }
-      : noData
+    return {
+      headline: 'Not enough data for these dates',
+      text: 'These dates do not have all that this story needs.',
+    }
   const daily = days > 1 && isWhole(summary) ? round(value / days) : 0
-  const name = split(baseOf(id))[1].slice(1).replaceAll('_', ' ')
-  return stories[kindOf(id)]!.tell({
+  const n = amount(value, unit)
+  // A share or a gap at its limit reads as 'none' or 'all'.
+  const isAbout = !exact && (unit === '%' ? value === 0 || value === 100 : unit === 'ppm' && !value)
+  const { headline, text } = stories[kindOf(id)]!.tell({
     value,
-    n: amount(value, unit),
-    name: name ? name.charAt(0).toUpperCase() + name.slice(1) : 'The home',
+    n: isAbout ? `about ${n}` : n,
+    name: placeOf(baseOf(id)) || 'The home',
     average: daily ? `That is ${amount(daily, unit)} a day on average. ` : '',
   })
+  return { headline: capital(headline), text: isAbout ? `The value rounds to ${n}. ${text}` : text }
 }
 
 /** Rounded down, because an incomplete measurement must never read as a complete one. */
