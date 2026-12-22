@@ -316,7 +316,6 @@ describe('grid', () => {
     expect(factsOn(db, '2026-10-25').grid).toMatchObject({ numerator: 12.5 })
     expect(db.status().earliest).toBe('2026-08-01')
     expect(house.watched.flat()).not.toContain(meter.id)
-    expect(house.requests.filter((r) => r.ids.includes(meter.id)).length).toBeLessThan(6)
     await clock.to('2026-12-14T23:00')
     expect(factsOn(db, '2026-12-14')).not.toHaveProperty('grid')
   })
@@ -332,6 +331,20 @@ describe('grid', () => {
     house.failing = () => false
     await clock.to('2026-12-15T04:00')
     expect(db.status().earliest).toBe('2025-01-01')
+  })
+
+  it.each([
+    ['in the last week', '2026-12-04T00:00', '2026-12-14T00:00'],
+    ['longer than one request', '2026-01-10T00:00', '2026-08-20T00:00'],
+  ])('reads years behind a gap %s, within a fixed number of requests', async (_, from, to) => {
+    const { house, db, run } = await collecting('2026-12-14T12:00', [meter], ['grid'])
+    house.use(meter, '2025-01-01T00:00', from, 1)
+    if (to < '2026-12-14') house.use(meter, to, '2026-12-14T00:00', 1)
+    await run()
+    await settle()
+    expect(db.status()).toMatchObject({ earliest: '2025-01-01', failedDates: [] })
+    // One for the last week, and one per 90 days of ten years.
+    expect(house.requests).toHaveLength(42)
   })
 
   it('rebuilds from the right meter after the wrong one was deleted', async () => {
