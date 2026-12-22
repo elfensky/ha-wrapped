@@ -63,6 +63,13 @@ export async function readHome(base: string) {
   )
 }
 
+/** The decade of five years ago, which has at least five years of the stored rooms on any date. */
+export async function readDecade(base: string, rooms: number) {
+  const { stories } = await recapOf(base, 'decade', daysAgo(5 * 365))
+  const told = stories.filter((s) => s.id.startsWith('presence:Room ') && s.value)
+  assert.equal(told.length, rooms)
+}
+
 /** Selects the sensor and its story, and waits until its history is there. */
 export async function connectHome(base: string) {
   const { items, name } = await request<Setup>(base, '/api/inventory')

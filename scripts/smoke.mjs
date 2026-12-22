@@ -9,7 +9,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
-import { connectHome, readDemo, readHome, resetHome } from '../tests/journey.ts'
+import { connectHome, readDecade, readDemo, readHome, resetHome } from '../tests/journey.ts'
 import { healthOf, TOKEN } from '../tests/synthetic-home.ts'
 
 const BASE = 'http://127.0.0.1:8080'
@@ -75,6 +75,20 @@ function stop() {
   assert.ok(!home(['logs', 'wrapped']).includes(TOKEN), 'The log shows the token')
 }
 
+// The query of a decade sorts and shows each of these stories, because each room is a valid one.
+const ROOMS = 47
+const fill = `
+  const { DatabaseSync } = require('node:sqlite')
+  const db = new DatabaseSync('/data/ha-wrapped.db')
+  const add = db.prepare("INSERT INTO facts VALUES (?, 1, ?, 3600, NULL, 86400, 86400, 'observed', 0)")
+  const today = Temporal.Now.plainDateISO('UTC')
+  db.exec('BEGIN')
+  for (let days = 1; days <= 3650; days++)
+    for (let room = 1; room <= ${ROOMS}; room++)
+      add.run('presence:Room ' + room, today.subtract({ days }).toString())
+  db.exec('COMMIT')
+  db.close()`
+
 async function tryHome() {
   home(start)
   await connectHome(BASE)
@@ -93,6 +107,12 @@ async function tryHome() {
   home([...start, 'wrapped'])
   await readHome(BASE)
   console.log('A restore into a new volume keeps the selection and the recap.')
+
+  stop()
+  home([...run, 'node', '-e', fill])
+  home([...start, 'wrapped'])
+  await readDecade(BASE, ROOMS)
+  console.log('A decade of 170,000 stored facts works with a read-only container.')
 
   await resetHome(BASE)
   stop()
