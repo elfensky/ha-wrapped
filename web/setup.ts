@@ -40,6 +40,7 @@ const initial = (api: Api, setup: Setup): State => ({
     sent: false,
     answer: null,
     busy: '',
+    since: 0,
     problem: '',
     paint: () => {},
   },

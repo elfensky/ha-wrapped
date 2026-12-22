@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Match } from '../src/catalogue.ts'
-import { previewRequest, type RequestPreview } from '../src/discovery.ts'
+import { PATIENCE, previewRequest, type RequestPreview } from '../src/discovery.ts'
 import {
   alertText,
   answered,
@@ -208,9 +208,9 @@ describe('AI consent', () => {
     await previewed()
     approve()
     click('Send')
-    expect(page()).toContain('Waiting for the AI Task')
+    expect(page()).toContain('Waiting for an answer')
     click('What about my cat?')
-    expect(page()).not.toContain('Waiting for the AI Task')
+    expect(page()).not.toContain('Waiting for an answer')
     click('Review request')
     click('Find wasted energy')
     late.resolve([idea('Too late')])
@@ -336,5 +336,92 @@ describe('AI consent', () => {
     late.resolve([idea('Too late')])
     await settle()
     expect(page()).toBe(before)
+  })
+})
+
+describe('the wait for the AI Task', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const line = () => root.querySelector('.busy')
+  const live = () => [...root.querySelectorAll('[role=status], [role=alert], [aria-live]')]
+  const pass = (seconds: number) => vi.advanceTimersByTime(seconds * 1000)
+
+  /** Sends a request, whose answer the test gives. */
+  async function sent() {
+    await mount([savedMeter])
+    await previewed()
+    approve()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+    const answer = Promise.withResolvers<Match[]>()
+    api.suggest.mockReturnValue(answer.promise)
+    button('Send').focus()
+    click('Send')
+    return answer
+  }
+
+  it('shows a marker and says what happens while the page prepares the request', async () => {
+    await mount([savedMeter])
+    turnOn()
+    click('Review request')
+    expect(words(line())).toBe('Preparing the request…')
+    expect(line()!.querySelector('.marker[aria-hidden=true]')).not.toBeNull()
+    await settle()
+    expect(line()).toBeNull()
+  })
+
+  it('names the provider, the seconds that passed and the limit', async () => {
+    await sent()
+    const text = (seconds: number) =>
+      `Waiting for an answer from Fictional model. Seconds so far: ${seconds}. ` +
+      `Wrapped stops waiting after ${PATIENCE / 1000} seconds.`
+    expect(words(line())).toBe(text(0))
+    expect(line()!.querySelector('.marker[aria-hidden=true]')).not.toBeNull()
+    pass(1)
+    expect(words(line())).toBe(text(1))
+    pass(11)
+    expect(words(line())).toBe(text(12))
+  })
+
+  it('keeps the focus, and changes no live region while the seconds pass', async () => {
+    await sent()
+    const waiting = line()
+    expect(document.activeElement).toBe(waiting)
+    expect(waiting!.closest('[role=status], [role=alert], [aria-live]')).toBeNull()
+    const before = live().map(words)
+    pass(5)
+    expect(words(waiting)).toContain('so far: 5.')
+    expect(live().map(words)).toEqual(before)
+    expect(document.activeElement).toBe(waiting)
+  })
+
+  it('counts from the send, also after a visit to another step', async () => {
+    await sent()
+    pass(3)
+    click('Review matches →')
+    pass(4)
+    back()
+    expect(words(line())).toContain('so far: 7.')
+    pass(1)
+    expect(words(line())).toContain('so far: 8.')
+    expect(vi.getTimerCount()).toBe(1)
+  })
+
+  it.each<[string, (answer: PromiseWithResolvers<Match[]>) => void]>([
+    ['an answer', ({ resolve }) => resolve([idea('Look')])],
+    ['an error', ({ reject }) => reject(new Error('No answer'))],
+    ['an edit', () => click('What about my cat?')],
+    ['a step change', () => click('Review matches →')],
+    ['another page', () => root.replaceChildren()],
+  ])('stops its timer after %s', async (_, end) => {
+    const answer = await sent()
+    pass(2)
+    expect(vi.getTimerCount()).toBe(1)
+    end(answer)
+    await settle()
+    expect(line()).toBeNull()
+    pass(1)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

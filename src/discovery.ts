@@ -19,7 +19,8 @@ export type RequestPreview = {
 const MAX_TEXT = 300
 const MAX_ANSWER = 100_000
 const MAX_ENTRIES = 200
-const PATIENCE = 15_000
+/** The page names this limit, and waits longer than it. */
+export const PATIENCE = 60_000
 
 /** The matches by the id that the model sees. A scope can name a room, so a number replaces it. */
 function numbered(matches: Match[]): Map<string, Match> {

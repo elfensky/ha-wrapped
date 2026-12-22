@@ -380,6 +380,23 @@ select {
   clip-path: inset(50%);
 }
 
+.marker {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 8px;
+  border: 3px solid var(--line);
+  border-top-color: var(--pop);
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
 @media (max-width: 530px) {
   .hero:not(.story) {
     grid-template-columns: minmax(0, 1fr);

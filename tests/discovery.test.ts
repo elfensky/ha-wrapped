@@ -376,12 +376,12 @@ describe('suggest', () => {
   it.each<[string, () => unknown]>([
     ['an answer', () => vi.mocked(send).mockReturnValue(new Promise(() => {}))],
     ['the end of the body', () => answering(new ReadableStream({}))],
-  ])('stops the request after 15 seconds without %s', async (_name, arrange) => {
+  ])('stops the request after 60 seconds without %s', async (_name, arrange) => {
     vi.useFakeTimers()
     arrange()
     const done = vi.fn()
     const result = approve(original).finally(done)
-    await vi.advanceTimersByTimeAsync(14_999)
+    await vi.advanceTimersByTimeAsync(59_999)
     expect(done).not.toHaveBeenCalled()
     const signal = vi.mocked(send).mock.calls[0]![2]
     expect(signal.aborted).toBe(false)
