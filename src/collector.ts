@@ -313,7 +313,10 @@ function importer(db: Store, clock: Clock) {
         const mine = revision
         wanted = false
         // The grid has no live evidence, so nothing else notices a rename of its meter.
-        if (!(await search())) throw new Error('Home Assistant did not list its devices')
+        const listed = await search()
+        // A pause or a stop closes the source, which is no failure.
+        if (!connected()) return void (wanted = true)
+        if (!listed) throw new Error('Home Assistant did not list its devices')
         const selected = JSON.stringify(db.selection())
         const current = () =>
           connected() && revision === mine && JSON.stringify(db.selection()) === selected
