@@ -314,6 +314,18 @@ describe('stories', () => {
     expect(setup).toHaveBeenCalledOnce()
   })
 
+  it('show since when days are stored, when no story is selected', async () => {
+    const setup = vi.fn()
+    await open({ facts: hours('2026-11-02', '2026-11-08') }, setup)
+    expect(page()).toContain('Stored days exist since 1 Mar 2024.')
+    click('Choose stories')
+    expect(setup).toHaveBeenCalledOnce()
+    home.status.earliest = null
+    await press('Year')
+    expect(headline()).toMatch(/^Office clocked 35 hours/)
+    expect(page()).not.toContain('Stored days exist')
+  })
+
   it('show no stored days when there are none', async () => {
     home.status.earliest = null
     await open()

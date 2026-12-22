@@ -111,6 +111,12 @@ describe('page', () => {
     )
   })
 
+  it('keeps the focus ring off the letters of a title', async () => {
+    const css = await readFile('web/style.css', 'utf8')
+    const inside = [...css.matchAll(/([^{}]+)\{[^}]*outline-offset: -/g)].map((m) => m[1])
+    expect(inside.join()).not.toMatch(/\bh1\b/)
+  })
+
   it('allows a strict content security policy', async () => {
     const [html, ...css] = await Promise.all(
       ['web/index.html', 'web/style.css', 'web/recap.css'].map((path) => readFile(path, 'utf8')),

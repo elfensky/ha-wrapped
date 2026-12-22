@@ -1,11 +1,12 @@
 import type { Period } from '../src/time.ts'
 import type { Api, Recap } from './api.ts'
 import { button, el, swap, type Child } from './dom.ts'
+import { dateText } from './format.ts'
 import { controls } from './owner.ts'
 import { currentOf, entriesOf, tell, type Entry, type Page, type View } from './page.ts'
 import { alertBox, hero } from './parts.ts'
 import { datesOf, story } from './story.ts'
-import { chooseTheme, openTheme, themes, type Theme } from './theme.ts'
+import { openTheme, topRow } from './theme.ts'
 import { messageOf } from './wizard.ts'
 
 const periods: Record<Period, string> = {
@@ -86,26 +87,22 @@ function picker(p: Page, recap: Recap, entries: Entry[], current: Entry): HTMLEl
   )
 }
 
-function settings(p: Page, recap: Recap): HTMLElement {
-  const select = el(
-    'select',
-    {
-      id: 'theme',
-      change: () => {
-        p.theme = select.value as Theme
-        chooseTheme(p.theme)
-      },
-    },
-    ...Object.entries(themes).map(([value, name]) =>
-      el('option', { value, selected: value === p.theme }, name),
-    ),
-  )
-  return el(
-    'div',
-    { class: 'row settings' },
-    el('span', {}, recap.demo && el('span', { class: 'tag' }, 'Fictional demo')),
-    el('label', {}, 'Theme', select),
-  )
+/** Without any story in this period. Stored days of removed stories can be in another one. */
+function empty(p: Page, { status, demo }: Recap): Child[] {
+  const { earliest } = status
+  const about = earliest
+    ? `Stored days exist since ${dateText(earliest)}. Go to another period to see them, or choose stories in the setup.`
+    : 'Choose your stories in the setup.'
+  return [
+    hero('No story is selected.', about, 'electricity'),
+    !!p.setup &&
+      !demo &&
+      el(
+        'div',
+        { class: 'body' },
+        button('Choose stories', p.setup, { class: 'choice', disabled: p.busy }),
+      ),
+  ]
 }
 
 function view(p: Page): Child[] {
@@ -115,7 +112,7 @@ function view(p: Page): Child[] {
   const entries = entriesOf(recap, p.selected)
   const current = currentOf(entries, p.selected)
   return [
-    settings(p, recap),
+    topRow(recap.demo && el('span', { class: 'tag' }, 'Fictional demo')),
     el(
       'article',
       { 'aria-busy': p.loading && 'true' },
@@ -123,7 +120,7 @@ function view(p: Page): Child[] {
       !!p.problem && el('div', { class: 'body' }, failed(p.problem, retry)),
       ...(current
         ? [...story(p, recap, current), picker(p, recap, entries, current)]
-        : [hero('No story is selected.', 'Choose your stories in the setup.', 'electricity')]),
+        : empty(p, recap)),
       !recap.demo && controls(p, recap, current),
     ),
   ]
@@ -155,6 +152,7 @@ async function load(p: Page, wanted: View, message?: string) {
 
 /** Shows the illustrated recap in `root`. `setup` opens the wizard. */
 export function mountRecap(root: HTMLElement, api: Api, setup?: () => void): void {
+  openTheme()
   const stage = el('div')
   const status = el('p', { role: 'status', class: 'sr' })
   const now: View = { period: 'week', anchor: '' }
@@ -170,7 +168,6 @@ export function mountRecap(root: HTMLElement, api: Api, setup?: () => void): voi
     selected: '',
     expanded: false,
     bin: -1,
-    theme: openTheme(),
     confirm: null,
     busy: false,
     failure: '',
