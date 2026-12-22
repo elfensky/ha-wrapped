@@ -322,6 +322,32 @@ describe('a removed entity', () => {
     expect(measured(db)).toBe(hours(1) + 20)
   })
 
+  it('adds no time between its removal and a late message, but only for itself', async () => {
+    const { clock, house, db } = await hour(dryer)
+    house.inventory = [stranger, dryer]
+    clock.time += 20_000
+    house.remove(desk, clock.time - 15_000)
+    // Without a later check, only the removal itself can store the time of the others.
+    house.end()
+    expect(measured(db)).toBe(hours(1) + 5)
+    expect(factsOn(db, today)['cycles:dryer']?.validSeconds).toBe(hours(1) + 20)
+  })
+
+  it.each<[string, number | null, number]>([
+    ['before the last check', -60_000, 0],
+    ['after the present time', 60_000, 20],
+    ['at an unknown time', null, 0],
+  ])('proves the right time with a removal %s', async (_, offset, seconds) => {
+    const { clock, house, db } = await hour(dryer)
+    house.inventory = [stranger, dryer]
+    clock.time += 20_000
+    for (const { gone } of [...house.watchers])
+      gone?.(desk.id, offset === null ? null : clock.time + offset)
+    await clock.to('2026-12-14T10:00')
+    expect(measured(db)).toBe(hours(1) + seconds)
+    expect(factsOn(db, today)['cycles:dryer']?.validSeconds).toBe(hours(2))
+  })
+
   it('stays closed while the inventory fails, also after an owner action', async () => {
     const { clock, house, db } = await hour()
     house.inventory = [stranger]

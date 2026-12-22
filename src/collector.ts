@@ -87,7 +87,7 @@ function resumeAt(db: Store, now: number): number {
 function watcher(
   source: Source,
   receive: (entity: string, o: Observation) => void,
-  gone: (entity: string) => void,
+  gone: (entity: string, at: number | null) => void,
 ) {
   let watched = '[]'
   const running: { stop: () => void }[] = []
@@ -206,14 +206,17 @@ function follow(source: Source, db: Store, clock: Clock) {
     commit(Math.max(now, time + 1))
   }
 
-  const gone = (entity: string) => {
+  const gone = (entity: string, at: number | null) => {
     // Without a registry id, the entity id is the whole identity, so there is nothing to compare.
     if (ended || !plan.items.some((i) => i.id === entity && i.registryId !== null)) return
     const now = clock.now()
-    // The update clears the track, and the entity was there until now.
-    if (now - checkpoint <= STALL) commit(now)
+    const isProven = now - checkpoint <= STALL
+    // The update clears the track, and the entity was there until its removal.
+    if (isProven && at !== null) commit(Math.min(at, now))
     remove(entity)
     update()
+    // The others were there until now.
+    if (isProven) commit(now)
     // After an error the entity stays in `removed`, so the next check tries again and reports it.
     search().catch(() => {})
   }
