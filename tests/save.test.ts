@@ -72,7 +72,7 @@ describe('stories that restart', () => {
     field('Door').click()
     toPreview()
     expect(page()).toMatch(/start again tomorrow: Office presence, Office air\./)
-    expect(page()).toMatch(/delete these stories first/)
+    expect(page()).toMatch(/delete these stories first.+at once, unless collection is paused/)
     back()
     await save()
     expect([version('presence:Office'), version('grid')]).toEqual([2, 1])
@@ -218,6 +218,8 @@ describe('the preview', () => {
     toReview()
     field('Front bell').click()
     click('Preview week →')
-    expect(page()).toContain('Nothing is stored yet.')
+    expect(page()).toContain(
+      'Nothing is stored yet. Collection starts after you save, unless it is paused.',
+    )
   })
 })

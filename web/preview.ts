@@ -30,7 +30,7 @@ function notices(w: Wizard, outcome: ReturnType<typeof outcomeOf>): Child[] {
   const isStored = w.setup.ids.length > 0 || w.setup.items.some((i) => i.selected)
   const unsaved = isStored
     ? 'Your changes are not stored yet. They apply after you save.'
-    : 'Nothing is stored yet. Collection starts after you save.'
+    : 'Nothing is stored yet. Collection starts after you save, unless it is paused.'
   const isRestart = restarted.length > 0 || stopped.some((s) => s.restarts)
   return [
     waiting,
@@ -50,7 +50,7 @@ function notices(w: Wizard, outcome: ReturnType<typeof outcomeOf>): Child[] {
       el(
         'p',
         {},
-        'Was the saved choice wrong? Then delete these stories first on the recap page. The new choice then starts at once.',
+        'Was the saved choice wrong? Then delete these stories first on the recap page. The new choice then starts at once, unless collection is paused.',
       ),
     el(
       'p',

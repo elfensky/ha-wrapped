@@ -14,7 +14,8 @@ const states: Record<Status['state'], string> = {
   connecting: 'Connecting to Home Assistant…',
   collecting: 'Collecting',
   paused: 'Paused',
-  offline: 'Offline. Home Assistant does not answer, and this time can stay blank.',
+  offline:
+    'Offline. Collection does not run now, and this time can stay blank. The log of the service gives the reason.',
   idle: 'Collects nothing now.',
 }
 
@@ -247,7 +248,12 @@ export function controls(p: Page, recap: Recap, entry: Entry | undefined): HTMLE
         'div',
         { class: 'box notice', id: 'note', tabindex: -1 },
         el('p', {}, deletedText(deleted)),
-        setup && el('p', {}, `You can choose ${them} again in the setup. ${start} at once.`),
+        setup &&
+          el(
+            'p',
+            {},
+            `You can choose ${them} again in the setup. ${start} at once, unless collection is paused.`,
+          ),
         setup && button('Set it up again', setup, { class: 'choice' }),
       ),
     ...pauseControl(p, recap),

@@ -49,7 +49,7 @@ describe('the status', () => {
     ['connecting', /StateConnecting to Home Assistant…/],
     ['collecting', /Collecting/],
     ['paused', /Paused/],
-    ['offline', /Offline.+does not answer/],
+    ['offline', /Offline\. (?!.*Home Assistant).+can stay blank.+log of the service/],
     ['idle', /Collects nothing/],
   ])('says %s in words', async (state, words) => {
     expect(await shown({ state })).toMatch(words)
@@ -170,7 +170,9 @@ describe('the deletion of a story', () => {
     expect(stories()).toEqual(['Grid electricity', 'Overnight grid share'])
     expect(activeStory()).toBe('Grid electricity')
     expect(focused()).toContain('Office air is deleted.')
-    expect(focused()).toContain('You can choose it again in the setup. It then starts at once.')
+    expect(focused()).toContain(
+      'You can choose it again in the setup. It then starts at once, unless collection is paused.',
+    )
     click('Set it up again')
     expect(setup).toHaveBeenCalledOnce()
   })
@@ -243,7 +245,7 @@ describe('the deletion of a story', () => {
     click('Delete Overnight grid share…')
     await press('Delete Overnight grid share')
     expect(text(root.querySelector('#note'))).toContain(
-      'Overnight grid share and Grid electricity are deleted.You can choose them again in the setup. They then start at once.',
+      'Overnight grid share and Grid electricity are deleted.You can choose them again in the setup. They then start at once, unless collection is paused.',
     )
   })
 
