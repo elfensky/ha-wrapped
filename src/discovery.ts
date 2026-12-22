@@ -38,11 +38,12 @@ type Content = Pick<RequestPreview, 'question' | 'devices' | 'stories'>
 
 function write({ question, devices, stories }: Content): string {
   const deviceLines = devices.map((d) => `- ${d.alias}: kind ${d.kind}, unit ${d.unit ?? 'none'}`)
-  const storyLines = stories.map(({ id, status, aliases }) =>
-    status === 'missing'
-      ? `- ${id}: missing. ${needs[id]!.missing}`
-      : `- ${id}: ${status}, ${aliases.join(', ')}`,
-  )
+  const storyLines = stories.map(({ id, status, aliases }) => {
+    const { shows, missing } = needs[id.replace(/-\d+$/, '')]!
+    return status === 'missing'
+      ? `- ${id}: missing. ${shows} ${missing}`
+      : `- ${id}: ${status}, ${aliases.join(', ')}. ${shows}`
+  })
   // As JSON, the question cannot add a line that looks like a device, a story or a rule.
   return `Suggest stories for an illustrated calendar recap of a home. Rank the stories below by how well they answer the owner, and explain each choice.
 
@@ -51,7 +52,7 @@ The owner asks: ${JSON.stringify(question)}
 Devices, by alias:
 ${deviceLines.join('\n') || '- none'}
 
-Stories, by id, with their status and the aliases of their devices:
+Stories, by id, with their status, the aliases of their devices and what they show:
 ${storyLines.join('\n')}
 
 Meaning of the status:
