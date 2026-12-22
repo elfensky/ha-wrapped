@@ -39,7 +39,8 @@ export type Source = {
   history: (items: Item[], w: Window) => Promise<Observation[]>
   /**
    * Emits the current state of every item, then changes, and returns a cancel function. A
-   * watch that cannot start ends the connection, so that `ping` rejects with the reason.
+   * watch that cannot start, or an `emit` that throws, ends the connection. `ping` then
+   * rejects with the reason.
    */
   watch: (items: Item[], emit: (e: Observation) => void) => () => void
   /** Rejects when the connection is lost or slow. */
@@ -246,7 +247,13 @@ function watch(ha: Connection, items: Item[], emit: (e: Observation) => void): (
   const apply = (state: State) => {
     for (const { id, observe } of observers) {
       const observation = id === state.id ? observe(state) : null
-      if (observation && !cancelled && !ha.ended()) emit(observation)
+      if (!observation || cancelled || ha.ended()) continue
+      try {
+        emit(observation)
+      } catch {
+        // Inside a socket listener this would be uncaught and stop the process.
+        ha.end(new Error('The observation handler failed'))
+      }
     }
   }
   const subscription = ha.subscribe({ event_type: 'state_changed' }, (event) => {

@@ -17,8 +17,23 @@ type Convert = Record<string, (value: number) => number>
 const HOUR = 3_600_000
 const kilowattHours: Convert = { Wh: (v) => v / 1000, kWh: (v) => v, MWh: (v) => v * 1000 }
 const watts: Convert = { W: (v) => v, kW: (v) => v * 1000 }
-/** Integrations name these states differently. A pause does not end a run. */
-const running = new Set(['running', 'run', 'in_use', 'on', 'pause', 'paused'])
+
+const words = (list: string) => new Set(list.trim().split(/\s+/))
+/**
+ * Appliance states of home_connect, miele, smartthings, lg_thinq and electrolux. A pause or a hold
+ * does not end a run. A state in neither group, such as a failure, is no evidence.
+ */
+const running = words(`
+  run running in_use pause paused rinse_hold actionrequired
+  detecting add_drain checking_turbidity dispensing prewash soaking softening steam_softening
+  rinsing spinning drying cooling shoes_module refreshing steam sterilize cleaning working
+  preheat preheating preheat_complete preheating_is_done cook cooking_in_progress proofing
+`)
+const idle = words(`
+  off on idle inactive standby initial initializing power_off power_on sleep stop
+  ready ready_to_start programmed waiting_to_start reserved delayedstart delayed_start
+  finished program_ended end_of_cycle end running_end complete done cook_complete cleaning_is_done
+`)
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -57,20 +72,30 @@ const onOff = (raw: string) => (raw === 'on' || raw === 'off' ? raw : null)
 // Number('') is 0, and an empty state is no evidence.
 const numeric = (raw: string) => (raw.trim() ? Number(raw) : NaN)
 
+function cycle(raw: string, binary: boolean): Value {
+  // On an appliance sensor, 'on' means switched on without a program.
+  if (binary) return onOff(raw) && (raw === 'on' ? 'running' : 'idle')
+  const word = raw.toLowerCase()
+  if (running.has(word)) return 'running'
+  return idle.has(word) ? 'idle' : null
+}
+
 function doorbell(raw: string, previous?: string): Value {
   if (onOff(raw)) return raw === 'on' && previous === 'off' ? 'press' : 'available'
   if (!instant(raw)) return null
   return raw !== previous && instant(previous) ? 'press' : 'available'
 }
 
-const kinds: Record<string, (raw: string, unit: string | null, previous?: string) => Value> = {
+type Rule = (raw: string, unit: string | null, previous?: string, binary?: boolean) => Value
+
+const kinds: Record<string, Rule> = {
   presence: onOff,
   motion: onOff,
   flap: onOff,
   co2: (raw, unit) => convert(numeric(raw), unit, { ppm: (v) => v }),
   grid: (raw, unit) => convert(numeric(raw), unit, kilowattHours),
   plug: (raw, unit) => convert(numeric(raw), unit, watts),
-  cycle: (raw) => (running.has(raw.toLowerCase()) ? 'running' : 'idle'),
+  cycle: (raw, _unit, _previous, binary = false) => cycle(raw, binary),
   doorbell: (raw, _unit, previous) => doorbell(raw, previous),
 }
 
@@ -83,16 +108,20 @@ function roleOf({ role }: Item) {
   return { role, kind }
 }
 
-/** The measure.ts value of a raw state. `previous` is the raw state before it, if known. */
+/**
+ * The measure.ts value of a raw state. `previous` is the raw state before it, if known. `binary`
+ * marks a binary sensor.
+ */
 export function normalise(
   role: string,
   raw: string,
   unit: string | null,
   previous?: string,
+  binary = false,
 ): Value {
   if (!raw || raw === 'unavailable' || raw === 'unknown') return null
   const [kind = ''] = role.split(/[:#]/)
-  return kinds[kind]?.(raw, unit, previous) ?? null
+  return kinds[kind]?.(raw, unit, previous, binary) ?? null
 }
 
 export function parseState(row: unknown): State | null {
@@ -122,10 +151,11 @@ export const missing = (id: string, changed: Temporal.Instant): State => ({
  */
 export function observer(item: Item): (state: State) => Observation | null {
   const { role } = roleOf(item)
+  const binary = item.id.startsWith('binary_sensor.')
   let last: State | undefined
   return (state) => {
     if (last && last.value === state.value && last.changed.equals(state.changed)) return null
-    const value = normalise(role, state.value, state.unit ?? item.unit, last?.value)
+    const value = normalise(role, state.value, state.unit ?? item.unit, last?.value, binary)
     last = state
     return {
       at: state.changed.epochMilliseconds,

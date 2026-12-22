@@ -1,142 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { connect, type Item, type Transport } from '../src/ha.ts'
-import { deltaKwh, normalise, supports } from '../src/history.ts'
-import { reduceDay, type Observation } from '../src/measure.ts'
-import type { Window } from '../src/time.ts'
-
-const token = 'fictional-token-1234'
-const url = 'http://ha.example:8123/'
-const HOUR = 3_600_000
-
-type Json = Record<string, unknown>
-
-const iso = (time: string) => `2026-12-14T${time}+00:00`
-const ms = (time: string) => Date.parse(iso(time))
-const state = (entity_id: string, value: string, time = '08:00:00', attributes: Json = {}) => ({
-  entity_id,
-  state: value,
-  attributes,
-  last_changed: iso(time),
-  last_updated: iso(time),
-})
-const item = (id: string, role: string, unit: string | null = null): Item => ({
-  id,
-  registryId: null,
-  area: null,
-  label: id,
-  kind: 'other',
-  unit,
-  role,
-})
-const day: Window = {
-  start: ms('00:00:00'),
-  end: ms('00:00:00') + 24 * HOUR,
-  zone: 'UTC',
-  period: 'day',
-}
-
-/** Enough of Home Assistant to fail a client that breaks the message order. */
-class FakeHome {
-  states: unknown[] = []
-  replies: Record<string, (message: Json) => unknown> = {
-    get_config: () => ({ location_name: 'Fictional House', time_zone: 'Europe/Brussels' }),
-    get_states: () => this.states,
-    subscribe_events: () => null,
-    unsubscribe_events: () => null,
-  }
-  denied = new Set<string>()
-  silent = new Set<string>()
-  acceptedToken = token
-  sent: Json[] = []
-  requests: { url: URL; authorization: string | null }[] = []
-  rest: () => Response | Promise<Response> = () => Response.json([])
-  socketUrl = ''
-  socket = new EventTarget()
-  phase: 'auth' | 'commands' | 'closed' = 'closed'
-  lastId = 0
-
-  accept(socket: EventTarget, address: string) {
-    this.socket = socket
-    this.socketUrl = address
-    this.phase = 'auth'
-    this.lastId = 0
-    queueMicrotask(() => this.push({ type: 'auth_required', ha_version: '2026.12.1' }))
-  }
-
-  push(message: unknown) {
-    const data = typeof message === 'string' ? message : JSON.stringify(message)
-    this.socket.dispatchEvent(new MessageEvent('message', { data }))
-  }
-
-  drop() {
-    if (this.phase === 'closed') return
-    this.phase = 'closed'
-    this.socket.dispatchEvent(new Event('close'))
-  }
-
-  change(new_state: unknown, entity_id = (new_state as Json).entity_id, time = '09:00:00') {
-    const data = { entity_id, old_state: null, new_state }
-    this.push({
-      id: this.sent.find((m) => m.type === 'subscribe_events')?.id,
-      type: 'event',
-      event: { event_type: 'state_changed', time_fired: iso(time), data },
-    })
-  }
-
-  receive(message: Json) {
-    if (this.phase === 'auth') this.login(message)
-    else this.command(message)
-  }
-
-  login(message: Json) {
-    expect(message).toEqual({ type: 'auth', access_token: token })
-    const accepted = this.acceptedToken === token
-    if (accepted) this.phase = 'commands'
-    queueMicrotask(() => {
-      if (accepted) return this.push({ type: 'auth_ok', ha_version: '2026.12.1' })
-      this.push({ type: 'auth_invalid', message: `Invalid access token ${token}` })
-      this.drop()
-    })
-  }
-
-  command(message: Json) {
-    const { id, type } = message as { id: number; type: string }
-    expect(this.phase).toBe('commands')
-    expect(id).toBeGreaterThan(this.lastId)
-    this.lastId = id
-    this.sent.push(message)
-    if (this.silent.has(type)) return
-    queueMicrotask(() => {
-      if (type === 'ping') return this.push({ id, type: 'pong' })
-      const reply = this.replies[type]
-      if (reply && !this.denied.has(type)) {
-        return this.push({ id, type: 'result', success: true, result: reply(message) })
-      }
-      const error = { code: 'unauthorized', message: `Unauthorized ${token}` }
-      this.push({ id, type: 'result', success: false, error })
-    })
-  }
-}
-
-const transportOf = (home: FakeHome): Transport => ({
-  fetch: async (input, init) => {
-    const authorization = new Headers(init?.headers).get('authorization')
-    home.requests.push({ url: new URL(String(input)), authorization })
-    return home.rest()
-  },
-  WebSocket: class extends EventTarget {
-    constructor(address: string) {
-      super()
-      home.accept(this, address)
-    }
-    send(data: string) {
-      home.receive(JSON.parse(data) as Json)
-    }
-    close() {
-      home.drop()
-    }
-  },
-})
+import { connect } from '../src/ha.ts'
+import {
+  failure,
+  FakeHome,
+  iso,
+  item,
+  ms,
+  open,
+  settle,
+  state,
+  token,
+  transportOf,
+  url,
+  watching,
+} from './fake-home.ts'
 
 const registries = {
   'config/area_registry/list': () => [{ area_id: 'office', name: 'Office' }, 'malformed'],
@@ -152,8 +29,6 @@ const registries = {
   ],
 }
 
-const open = (home: FakeHome) => connect(url, token, transportOf(home))
-
 /** One permitted state, and registries that are readable only with status 200. */
 function fakeSource(status: number) {
   const home = new FakeHome()
@@ -163,40 +38,12 @@ function fakeSource(status: number) {
   return { inventory: async () => (await open(home)).inventory() }
 }
 
-const settle = () => new Promise((resolve) => setImmediate(resolve))
-
-async function watching(home: FakeHome, items: Item[]) {
-  const source = await open(home)
-  const seen: Observation[] = []
-  const cancel = source.watch(items, (e) => seen.push(e))
-  await settle()
-  return { source, seen, cancel, values: () => seen.map((e) => e.value) }
-}
-
-/** The message of a rejection, which must be short and free of the token. */
-async function failure(promise: Promise<unknown>) {
-  const error: unknown = await promise.then(
-    () => null,
-    (e: unknown) => e,
-  )
-  if (!(error instanceof Error)) throw new Error('Expected a rejection with an Error')
-  expect(`${error.message} ${error.stack} ${String(error.cause)}`).not.toContain(token)
-  expect(error.message.length).toBeLessThan(100)
-  return error.message
-}
-
 afterEach(() => {
   vi.useRealTimers()
 })
 
 it('Denied registries preserve manual selection', async () => {
   expect((await fakeSource(403).inventory()).mode).toBe('manual')
-})
-it('Counter resets never become negative imports', () => {
-  expect(deltaKwh(300, 2, 'kWh')).toBeNull()
-})
-it('Hourly means cannot establish threshold time', () => {
-  expect(supports('co2', 'hourly_mean')).toBe(false)
 })
 
 describe('connection', () => {
@@ -363,80 +210,6 @@ describe('inventory', () => {
   })
 })
 
-describe('normalise', () => {
-  it.each([
-    ['presence:office#a', 'on', null, 'on'],
-    ['motion', 'off', null, 'off'],
-    ['flap', 'open', null, null],
-    ['co2:office', '612.5', 'ppm', 612.5],
-    ['co2:office', '612.5', 'mg/m³', null],
-    ['co2:office', '', 'ppm', null],
-    ['co2:office', 'Infinity', 'ppm', null],
-    ['grid', '1234', 'Wh', 1.234],
-    ['grid', '12.5', 'kWh', 12.5],
-    ['grid', '2.3', 'MWh', 2300],
-    ['grid', '5', 'm³', null],
-    ['grid', '5', null, null],
-    ['plug:washer', '40', 'W', 40],
-    ['plug:washer', '1.2', 'kW', 1200],
-    ['plug:washer', '3', 'A', null],
-    ['cycle:washer', 'run', null, 'running'],
-    ['cycle:washer', 'Running', null, 'running'],
-    ['cycle:washer', 'in_use', null, 'running'],
-    ['cycle:washer', 'pause', null, 'running'],
-    ['cycle:washer', 'paused', null, 'running'],
-    ['cycle:washer', 'finished', null, 'idle'],
-  ])('%s reads %j %s as %j', (role, raw, unit, expected) => {
-    expect(normalise(role, raw, unit)).toBe(expected)
-  })
-
-  it.each(['presence', 'motion', 'flap', 'co2', 'grid', 'plug', 'cycle', 'doorbell'])(
-    '%s is unknown while unavailable',
-    (role) => {
-      expect(normalise(role, 'unavailable', 'kWh', 'on')).toBeNull()
-      expect(normalise(role, 'unknown', 'kWh', 'on')).toBeNull()
-    },
-  )
-
-  it('counts a doorbell press only on a real transition', () => {
-    const press = (raw: string, previous?: string) => normalise('doorbell', raw, null, previous)
-    expect(press('on', 'off')).toBe('press')
-    expect(press('on')).toBe('available')
-    expect(press('on', 'unavailable')).toBe('available')
-    expect(press('off', 'on')).toBe('available')
-    expect(press(iso('09:00:00'), iso('08:00:00'))).toBe('press')
-    expect(press(iso('09:00:00'))).toBe('available')
-    expect(press(iso('09:00:00'), iso('09:00:00'))).toBe('available')
-    expect(press(iso('09:00:00'), 'unknown')).toBe('available')
-    expect(press('ringing', iso('08:00:00'))).toBeNull()
-  })
-})
-
-describe('evidence rules', () => {
-  it('computes energy deltas in kWh', () => {
-    expect(deltaKwh(1000, 1500, 'Wh')).toBe(0.5)
-    expect(deltaKwh(1, 1.5, 'MWh')).toBe(500)
-    expect(deltaKwh(5, 5, 'kWh')).toBe(0)
-    expect(deltaKwh(1, 2, 'm³')).toBeNull()
-    expect(deltaKwh(NaN, 2, 'kWh')).toBeNull()
-  })
-
-  it.each([
-    ['co2', 'state', true],
-    ['air', 'hourly_sum', false],
-    ['airGap', 'hourly_mean', false],
-    ['grid', 'state', true],
-    ['grid', 'hourly_sum', true],
-    ['gridNight', 'hourly_sum', true],
-    ['grid', 'hourly_mean', false],
-    ['presence', 'state', true],
-    ['doorbell', 'hourly_sum', false],
-    ['grid', 'daily', false],
-  ])('%s from %s: %s', (metric, resolution, expected) => {
-    expect(supports(metric, resolution)).toBe(expected)
-  })
-})
-
 describe('watch', () => {
   const motion = item('binary_sensor.hall', 'motion:hall')
   const bell = item('event.front', 'doorbell')
@@ -576,164 +349,24 @@ describe('watch', () => {
     expect(() => source.watch([{ ...motion, role: null }], () => {})).toThrow(/role/)
     expect(() => source.watch([item('sensor.a', 'solar')], () => {})).toThrow(/role/)
   })
-})
 
-describe('history', () => {
-  const motion = item('binary_sensor.hall', 'motion:hall')
-  const grid = item('sensor.grid', 'grid', 'Wh')
-
-  const read = async (home: FakeHome, items: Item[], w = day) =>
-    (await open(home)).history(items, w)
-
-  it('asks for all changes of the selected entities, with the token in a header only', async () => {
-    const home = new FakeHome()
-    await read(home, [motion, item('sensor.co2', 'co2', 'ppm')])
-    expect(home.requests).toHaveLength(1)
-    const { url: address, authorization } = home.requests[0]!
-    expect(address.pathname).toBe('/api/history/period/2026-12-14T00:00:00.000Z')
-    expect(Object.fromEntries(address.searchParams)).toEqual({
-      filter_entity_id: 'binary_sensor.hall,sensor.co2',
-      end_time: '2026-12-15T00:00:00.000Z',
-      no_attributes: '1',
-    })
-    expect(authorization).toBe(`Bearer ${token}`)
-    expect(address.href).not.toContain(token)
-    expect(home.sent.map((m) => m.type)).toEqual(['get_config'])
-  })
-
-  it('returns the initial state and each change in time order', async () => {
-    const home = new FakeHome()
-    const co2 = item('sensor.co2', 'co2', 'ppm')
-    home.rest = () =>
-      Response.json([
-        [
-          state(motion.id, 'off', '00:00:00'),
-          state(motion.id, 'on', '02:00:00'),
-          { state: 'off' },
-          state(motion.id, 'off', '04:00:00'),
-        ],
-        [state(co2.id, '500', '00:00:00'), state(co2.id, '700', '03:00:00')],
-        [state('light.private', 'on', '01:00:00')],
-        'malformed',
-      ])
-    const seen = await read(home, [motion, co2])
-    expect(seen.map((e) => [e.role, e.value, e.at])).toEqual([
-      ['motion:hall', 'off', ms('00:00:00')],
-      ['co2', 500, ms('00:00:00')],
-      ['motion:hall', 'on', ms('02:00:00')],
-      ['co2', 700, ms('03:00:00')],
-      ['motion:hall', 'off', ms('04:00:00')],
-    ])
-  })
-
-  it('marks an unknown start with a null', async () => {
-    const home = new FakeHome()
-    home.rest = () => Response.json([[state(motion.id, 'on', '02:00:00')]])
-    const seen = await read(home, [motion, { ...motion, id: 'binary_sensor.new' }])
-    expect(seen.map((e) => [e.value, e.at])).toEqual([
-      [null, ms('00:00:00')],
-      [null, ms('00:00:00')],
-      ['on', ms('02:00:00')],
-    ])
-    expect(new Set(seen.map((e) => e.id)).size).toBe(3)
-  })
-
-  it('gives one change the same id in history and live', async () => {
-    const home = new FakeHome()
-    home.states = [state(motion.id, 'off')]
-    const { source, seen } = await watching(home, [motion])
-    home.change(state(motion.id, 'on', '09:00:00.123456'))
-    home.rest = () =>
-      Response.json([
-        [state(motion.id, 'off', '00:00:00'), state(motion.id, 'on', '09:00:00.123456')],
-      ])
-    const past = await source.history([motion], day)
-    expect(past[1]).toEqual(seen[1])
-  })
-
-  it('counts doorbell presses, but not the initial state', async () => {
-    const home = new FakeHome()
-    const bell = item('event.front', 'doorbell')
-    home.rest = () =>
-      Response.json([
-        [
-          state(bell.id, '2026-12-13T18:00:00.000+00:00', '00:00:00'),
-          state(bell.id, iso('10:00:00.000'), '10:00:00'),
-        ],
-      ])
-    expect((await read(home, [bell])).map((e) => e.value)).toEqual(['available', 'press'])
-  })
-
-  const statistics = 'recorder/statistics_during_period'
-  const hour = (index: number, sum: unknown) => ({
-    start: day.start + (index - 1) * HOUR,
-    end: day.start + index * HOUR,
-    sum,
-  })
-
-  it('reads grid energy from hourly sums with a reading on both sides of the window', async () => {
-    const home = new FakeHome()
-    const rows = Array.from({ length: 31 }, (_, i) => hour(i - 3, 100 + i))
-    home.replies[statistics] = () => ({ [grid.id]: rows, 'sensor.private': rows })
-    const seen = await read(home, [grid])
-    expect(home.requests).toEqual([])
-    const request = home.sent.at(-1)!
-    expect(request).toMatchObject({
-      type: statistics,
-      statistic_ids: [grid.id],
-      period: 'hour',
-      types: ['sum'],
-      units: { energy: 'kWh' },
-    })
-    expect(Date.parse(request.start_time as string)).toBeLessThan(day.start - HOUR)
-    expect(Date.parse(request.end_time as string)).toBeGreaterThan(day.end)
-    expect(seen).toHaveLength(26)
-    expect(seen[0]).toMatchObject({ role: 'grid', at: day.start, value: 103 })
-    expect(seen.at(-1)).toMatchObject({ at: day.end + HOUR, value: 128 })
-    const fact = reduceDay(day, seen).find((f) => f.metric === 'grid')
-    expect(fact).toMatchObject({ numerator: 24, validSeconds: 86400, quality: 'observed' })
-  })
-
-  it('brackets a window that starts and ends between two hours', async () => {
-    const home = new FakeHome()
-    const rows = Array.from({ length: 31 }, (_, i) => hour(i - 3, i))
-    home.replies[statistics] = () => ({ [grid.id]: rows })
-    const half = { ...day, start: day.start + HOUR / 2, end: day.end - HOUR / 2 }
-    const seen = await read(home, [grid], half)
-    expect([seen[0]?.at, seen.at(-1)?.at]).toEqual([day.start, day.end])
-  })
-
-  it('keeps missing sums unknown and ignores malformed statistics', async () => {
-    const home = new FakeHome()
-    const rows = [hour(0, 5), hour(1, null), hour(2, 'x'), { sum: 4 }, 7, hour(3, 6)]
-    home.replies[statistics] = () => ({ [grid.id]: rows })
-    const values = async (unit: string) =>
-      (await read(home, [{ ...grid, unit }])).map((e) => e.value)
-    expect(await values('Wh')).toEqual([5, null, 6])
-    expect(await values('m³')).toEqual([null, null, null])
-    home.replies[statistics] = () => ({})
-    expect(await read(home, [grid])).toMatchObject([{ at: day.start, value: null }])
-  })
-
-  it.each([
-    ['an error status', () => new Response(`bad token ${token}`, { status: 401 }), /401/],
-    ['a network error', () => Promise.reject(new Error(`no route with ${token}`)), /history/],
-    ['a body that is not JSON', () => new Response(token), /history/],
-    ['a body that is not a list', () => Response.json({ message: token }), /history/],
-  ])('reports %s without the token', async (_, rest, message) => {
-    const home = new FakeHome()
-    home.rest = rest
-    expect(await failure(read(home, [motion]))).toMatch(message)
-  })
-
-  it('reports refused or unusable statistics', async () => {
-    const home = new FakeHome()
-    expect(await failure(read(home, [grid]))).toMatch(/refused/)
-    home.replies[statistics] = () => null
-    expect(await failure(read(home, [grid]))).toMatch(/unexpected/)
-  })
-
-  it('refuses an item without a confirmed role', async () => {
-    expect(await failure(read(new FakeHome(), [{ ...motion, role: undefined }]))).toMatch(/role/)
-  })
+  it.each(['snapshot', 'live event'])(
+    'ends the connection when emit throws on a %s',
+    async (on) => {
+      const home = new FakeHome()
+      home.states = [state(motion.id, 'off')]
+      const source = await open(home)
+      let calls = 0
+      const emit = () => {
+        if (on === 'snapshot' || calls++ > 0) throw new Error(`Handler failed with ${token}`)
+      }
+      source.watch([motion], emit)
+      await settle()
+      // The fake dispatches like a browser: an exception in a listener would be uncaught.
+      home.change(state(motion.id, 'on', '09:00:00'))
+      await settle()
+      expect(home.phase).toBe('closed')
+      expect(await failure(source.ping())).toMatch(/handler/)
+    },
+  )
 })
