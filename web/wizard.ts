@@ -27,6 +27,8 @@ export type Ai = {
   custom: string
   request: RequestPreview | null
   approved: boolean
+  /** The request left the page. The service takes it only once, so the next one needs a review. */
+  sent: boolean
   answer: Match[] | null
   /** What the owner waits for, or empty. */
   busy: string
@@ -99,7 +101,14 @@ export function sourcesOf(w: Wizard, { aliases }: Match): string {
 /** An approval, a request and an answer hold only for the state that the owner approved. */
 export function edited(w: Wizard): void {
   w.revision++
-  Object.assign(w.ai, { request: null, approved: false, answer: null, busy: '', problem: '' })
+  Object.assign(w.ai, {
+    request: null,
+    approved: false,
+    sent: false,
+    answer: null,
+    busy: '',
+    problem: '',
+  })
 }
 
 /** The kind of role that the device has or can only have, or empty when the owner must choose. */

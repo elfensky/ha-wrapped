@@ -518,6 +518,8 @@ describe('keyboard and screen reader', () => {
     await settle()
     expect(words(document.activeElement)).toBe('Answer of the AI Task')
     api.suggest.mockRejectedValueOnce(new Error('No answer'))
+    click('Review request')
+    await settle()
     approve()
     button('Send').focus()
     click('Send')
