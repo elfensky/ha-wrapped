@@ -313,6 +313,15 @@ describe('a removed entity', () => {
     expect(db.status().review).toEqual([desk.id])
   })
 
+  it('keeps the proven time up to its removal', async () => {
+    const { clock, house, db } = await hour()
+    house.inventory = [stranger]
+    clock.time += 20_000
+    house.remove(desk)
+    await clock.to('2026-12-14T10:00')
+    expect(measured(db)).toBe(hours(1) + 20)
+  })
+
   it('stays closed while the inventory fails, also after an owner action', async () => {
     const { clock, house, db } = await hour()
     house.inventory = [stranger]

@@ -88,7 +88,7 @@ describe('AI consent', () => {
     const unavailable = () => {
       expect(labels('I approve')).toEqual([])
       expect(buttons('Send')).toEqual([])
-      expect(page()).toMatch(/was sent.+review the request again/)
+      expect(page()).toMatch(/approval is used.+review the request again/)
     }
     unavailable()
     await settle()

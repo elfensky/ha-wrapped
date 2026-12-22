@@ -216,6 +216,17 @@ describe('selection', () => {
     })
   })
 
+  it('reads a replacement without a registry id under the entity id of a lost sensor', () => {
+    const next = { ...desk, registryId: null }
+    db.matchInventory({ mode: 'registry', items: [next, air, meter, washer] })
+    expect(db.status().review).toEqual([desk.id])
+    db.saveSelection([next, air, meter, washer], ids)
+    expect(db.status().review).toEqual([])
+    db.matchInventory({ mode: 'registry', items: [next, air, meter, washer] })
+    expect(db.status().review).toEqual([])
+    expect(planOf(db.selection()).readable.map((i) => i.id)).toContain(desk.id)
+  })
+
   it('opens a selection that an earlier version stored with the entity ids of lost items', () => {
     const path = join(folder, 'f.db')
     openStore(path).close()
