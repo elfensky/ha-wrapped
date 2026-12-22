@@ -98,7 +98,7 @@ describe('AI consent', () => {
     unavailable()
     click('Review request')
     await settle()
-    expect(page()).not.toMatch(/was sent/)
+    expect(page()).not.toMatch(/approval is used/)
     expect(field('I approve').checked).toBe(false)
     expect(button('Send').disabled).toBe(true)
     approve()
@@ -188,7 +188,7 @@ describe('AI consent', () => {
       change()
       expect(button('Send').disabled).toBe(true)
       expect(root.querySelector('pre')).toBeNull()
-      expect(page()).not.toMatch(/An older idea|was sent/)
+      expect(page()).not.toMatch(/An older idea|approval is used/)
     },
   )
 
