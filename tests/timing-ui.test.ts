@@ -36,6 +36,14 @@ it('shows tied highs, selectable prices and no shift slider at zero use', async 
   mountTiming(root, data)
   expect(root.querySelector('input')).toBeNull()
   expect(root.textContent).not.toContain('busiest')
+  const s = p.slots[9]!
+  s.hours--
+  s.kwh = 0.0004 * s.hours
+  p.expensive = s.kwh
+  mountTiming(root, data)
+  expect(root.querySelector('h1')!.textContent).toContain('Under 1 W')
+  expect(root.querySelector('output')!.textContent).toContain('in measured hours')
+  expect(root.textContent).not.toContain('over the 12 months')
 })
 it('never invents overnight use or savings when measurements are missing', async () => {
   const data = await demoEnergy().costs()

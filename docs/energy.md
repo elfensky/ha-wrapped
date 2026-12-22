@@ -4,7 +4,7 @@ Use **Costs** to compare the metered part of each room. Choose a room to see its
 
 ## Connect meters
 
-The standalone service accepts an optional JSON file. Store it outside the checkout. Mount it read-only and set `ENERGY_FILE` to its path inside the container. Restart the service after changes. Select the same grid meter for a grid story in setup. The file authorizes the additional meter reads. Use independent kWh counters with Home Assistant long-term statistics. Never include a circuit and its individual outlets together.
+The standalone service accepts an optional JSON file. Store it outside the checkout. Mount it read-only and set `ENERGY_FILE` to its path inside the container. Restart the service after changes. Select the same grid meter for a grid story in setup. The file authorizes the additional meter reads. Use independent, increasing import or consumption counters in kWh with Home Assistant long-term statistics. A net meter can decrease during export. The report treats those decreases as gaps. Never include a circuit and its individual outlets together.
 
 ```json
 {
@@ -32,12 +32,12 @@ services:
     environment:
       ENERGY_FILE: /run/config/energy.json
     volumes:
-      - ./secrets/energy.json:/run/config/energy.json:ro
+      - /etc/ha-wrapped/energy.json:/run/config/energy.json:ro
 ```
 
 Include up to 64 meters. The day price applies from the start hour up to the end hour, in local time. The second band is optional. Set `weekdaysOnly` to true for the night price on weekends. All prices are euros per kWh.
 
-The service reads the last 12 complete calendar months on demand. Each hourly change needs two consecutive totals. The service requests an extra starting total for each month and skips the first hour after a gap. It assigns each UTC hour to its local start time. In zones with fractional UTC offsets, an hour can cross a price or month boundary. It caches hourly changes in memory for up to one hour. Pausing collection disables these reports. Days that overlap a recorded pause stay blank. The file remains separate from the recap database. Anyone with access to the app can view the reports and change or delete recap data.
+The service reads the last 12 complete calendar months on demand. Each hourly change needs two consecutive totals. The service requests an extra starting total for each month and skips the first hour after a gap. A repeated total counts as zero consumption. A sensor that silently repeats a stale value can hide an outage. The service assigns each UTC hour to its local start time. In zones with fractional UTC offsets, an hour can cross a price or month boundary. It caches hourly changes in memory for up to one hour. Pausing collection disables these reports. Days that overlap a recorded pause stay blank. The file remains separate from the recap database. Anyone with access to the app can view the reports and change or delete recap data.
 
 ## Add solar estimates
 

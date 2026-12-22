@@ -6,7 +6,8 @@ import { dateText } from './format.ts'
 const clock = (h: number) => String(h).padStart(2, '0') + ':00'
 const euro = (value: number) =>
   value.toLocaleString('en-IE', { style: 'currency', currency: 'EUR' })
-const watts = (kw: number) => Math.round(kw * 1000).toLocaleString('en-GB') + ' W'
+const watts = (kw: number) =>
+  kw > 0 && kw < 0.001 ? '<1 W' : Math.round(kw * 1000).toLocaleString('en-GB') + ' W'
 const avg = ({ hours, kwh }: Pattern['slots'][number]) =>
   hours && kwh !== null ? kwh / hours : null
 const meterName = (s: { name: string; room: string }) => (s.room ? s.room + ' · ' + s.name : s.name)
@@ -15,7 +16,8 @@ function profile(p: Pattern, rate: Rate) {
   const means = p.slots.map(avg)
   const max = Math.max(...means.map((n) => n ?? 0))
   const peaks = means.flatMap((v, i) => (v !== null && watts(v) === watts(max) ? [i] : []))
-  const peak = peaks[0] ?? -1
+  const tiny = max > 0 && max < 0.001
+  const peak = tiny ? means.indexOf(max) : (peaks[0] ?? -1)
   const title =
     peak < 0
       ? p.room
@@ -23,11 +25,13 @@ function profile(p: Pattern, rate: Rate) {
         : 'No grid readings'
       : max === 0
         ? 'No draw in measured hours'
-        : peaks.length === 24
-          ? 'Steady across all 24 hours'
-          : peaks.length > 1
-            ? peaks.length + ' hours share the highest average'
-            : 'Highest average at ' + clock(peak)
+        : tiny
+          ? 'Under 1 W in measured hours'
+          : peaks.length === 24
+            ? 'Steady across all 24 hours'
+            : peaks.length > 1
+              ? peaks.length + ' hours share the highest average'
+              : 'Highest average at ' + clock(peak)
   const dayBand = (h: number) => [rate, rate.second].some((b) => b && h >= b.start && h < b.end)
   const price = (h: number) =>
     dayBand(h) && rate.weekdaysOnly && rate.day !== rate.night
@@ -65,7 +69,7 @@ function profile(p: Pattern, rate: Rate) {
             width: 14,
             height: Math.max(2, height),
             rx: 4,
-            fill: max > 0 && peaks.includes(i) ? 'var(--ink)' : 'var(--pop)',
+            fill: !tiny && max > 0 && peaks.includes(i) ? 'var(--ink)' : 'var(--pop)',
           }),
       i % 4 === 0 && svg('text', { x: x + 9, y: 164 }, String(i).padStart(2, '0')),
     )
@@ -80,7 +84,8 @@ function profile(p: Pattern, rate: Rate) {
       'div',
       {},
       el('h1', { tabindex: -1 }, title),
-      max > 0 &&
+      !tiny &&
+        max > 0 &&
         el(
           'p',
           {},
@@ -146,6 +151,9 @@ function shift(p: Pattern, rate: Rate) {
     return panel
   }
   const available = p.expensive
+  const period = p.slots.every((s) => s.hours === s.expected)
+    ? 'over the 12 months'
+    : 'in measured hours'
   const slider = el('input', { id: 'share', type: 'range', min: 0, max: 100, step: 5, value: 10 })
   const output = el('output', { for: 'share' })
   const share = el('b')
@@ -153,7 +161,7 @@ function shift(p: Pattern, rate: Rate) {
     const moved = (available * Number(slider.value)) / 100
     share.textContent = slider.value + '%'
     output.textContent =
-      euro(moved * spread) + ' less for ' + moved.toFixed(1) + ' kWh moved over the 12 months'
+      euro(moved * spread) + ' less for ' + moved.toFixed(1) + ' kWh moved ' + period
   }
   update()
   slider.addEventListener('input', update)
@@ -164,7 +172,9 @@ function shift(p: Pattern, rate: Rate) {
       'p',
       {},
       available.toFixed(1) +
-        ' kWh at the higher price over the 12 months. ' +
+        ' kWh at the higher price ' +
+        period +
+        '. ' +
         windows +
         (rate.weekdaysOnly ? ' on weekdays' : ' every day') +
         ' cost €' +

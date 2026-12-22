@@ -3,7 +3,7 @@ import { boot, get, post, own } from './fake-service.ts'
 import { energyReports } from '../src/energy-service.ts'
 import { openStore } from '../src/store.ts'
 import { meter, zone } from './fake-source.ts'
-import type { Source } from '../src/ha.ts'
+import { WrongToken, type Source } from '../src/ha.ts'
 import { saveSelection } from '../src/setup.ts'
 
 function example() {
@@ -26,6 +26,18 @@ function example() {
 }
 
 describe('Energy reports', () => {
+  it('distinguishes rejected credentials from a temporary failure', async () => {
+    const { open, reports, store } = example()
+    try {
+      open.mockRejectedValueOnce(new WrongToken())
+      await expect(reports.costs()).rejects.toMatchObject({
+        status: 502,
+        message: expect.stringContaining('rejected the access token'),
+      })
+    } finally {
+      store.close()
+    }
+  })
   it('combines concurrent reads, closes the source and forgets the cache on owner changes', async () => {
     const { reports, open, store, energySums, close } = example()
     try {

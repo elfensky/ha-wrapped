@@ -75,7 +75,7 @@ async function energy(page: string) {
     stage.replaceChildren(
       alertBox(
         messageOf(error),
-        button('Try again', () => void energy(page), { class: 'choice' }),
+        button('Try again', () => navigate(), { class: 'choice' }),
       ),
     )
   }
