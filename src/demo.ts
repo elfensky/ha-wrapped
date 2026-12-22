@@ -141,7 +141,7 @@ export function demoHome(): Home {
       const versions = confirmed.map((i) => [scopeOf(i.role), { version: 1, start: '' }])
       selection = {
         items: confirmed,
-        ids,
+        ids: [...new Set(ids)],
         versions: Object.fromEntries(versions) as Selection['versions'],
         review: [],
       }

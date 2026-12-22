@@ -102,6 +102,13 @@ describe('changes of the demo', () => {
     expect((await recap()).ids).toHaveLength(11)
   })
 
+  it('keep one of a story that is named twice', async () => {
+    await boot('demo')
+    const { items } = await inventory()
+    await post('/api/selection', { items: items.filter((i) => i.selected), ids: ['grid', 'grid'] })
+    expect((await recap()).ids).toEqual(['grid'])
+  })
+
   it('pause, delete and reset', async () => {
     await boot('demo')
     await post('/api/pause', { paused: true })
