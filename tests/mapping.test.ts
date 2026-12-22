@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { settle } from './fake-home.ts'
-import { bell, collecting, desk, dryer, factsOn, meter, sensor, zone } from './fake-source.ts'
+import { start } from '../src/collector.ts'
+import { openStore } from '../src/store.ts'
+import { FakeHome, iso, open, settle, state } from './fake-home.ts'
+import {
+  bell,
+  collecting,
+  desk,
+  dryer,
+  factsOn,
+  FakeClock,
+  meter,
+  sensor,
+  zone,
+} from './fake-source.ts'
 
 const today = '2026-12-14'
 const tomorrow = '2026-12-15'
@@ -45,7 +57,7 @@ describe('mapping changes', () => {
     expect(factsOn(db, '2026-12-13')).not.toHaveProperty('presence:office@2')
   })
 
-  it('counts one event once, and ignores the old source, while both watches run', async () => {
+  it('ignores the old source while its watch waits for the new snapshot', async () => {
     const ids = ['presence:office', 'doorbell']
     const { clock, house, db, run } = await collecting('2026-12-14T08:00', [desk, bell], ids)
     house.inventory.push(other)
@@ -53,19 +65,103 @@ describe('mapping changes', () => {
     house.past(bell, { '2026-12-14T07:00': 'press' })
     await run()
     await clock.to('2026-12-14T09:00')
-    const answer = Promise.withResolvers<void>()
-    house.delay = answer.promise
+    const snapshot = Promise.withResolvers<void>()
+    house.slow = () => snapshot.promise
     db.saveSelection([other, bell], ids)
     await settle()
-    expect(house.watchers.size).toBe(2)
     house.set(desk, 'off')
     house.set(bell, 'press')
     house.set(bell, 'press', clock.time + 1)
-    answer.resolve()
+    snapshot.resolve()
     await clock.to('2026-12-16T00:01')
     expect(house.watchers.size).toBe(1)
     expect(factsOn(db, today).doorbell).toMatchObject({ numerator: 2, validSeconds: hours(16) })
     expect(factsOn(db, tomorrow)['presence:office@2']?.numerator).toBe(hours(24))
+  })
+
+  it('resumes a story that was deselected for a minute', async () => {
+    const ids = ['presence:office', 'doorbell']
+    const { clock, house, db, run } = await collecting('2026-12-14T08:00', [desk, bell], ids)
+    house.past(bell, { '2026-12-14T07:00': 'press' })
+    await run()
+    await clock.to('2026-12-14T09:00')
+    db.saveSelection([desk, bell], ['presence:office'])
+    await clock.to('2026-12-14T09:01')
+    db.saveSelection([desk, bell], ids)
+    await settle()
+    await clock.to('2026-12-14T10:00')
+    expect(factsOn(db, today).doorbell?.validSeconds).toBe(hours(2) - 60)
+  })
+
+  it('observes the next day after a change to another sensor and back', async () => {
+    const { clock, house, db, run } = await office()
+    house.inventory.push(other)
+    house.past(desk, { '2026-12-14T07:00': 'on' })
+    await run()
+    for (const [time, item] of [
+      ['2026-12-14T09:00', other],
+      ['2026-12-14T09:01', desk],
+    ] as const) {
+      await clock.to(time)
+      db.saveSelection([item], ['presence:office'])
+      await settle()
+    }
+    await clock.to('2026-12-16T04:00')
+    expect(factsOn(db, tomorrow)).toMatchObject({
+      'presence:office@2': { numerator: hours(24), quality: 'observed' },
+    })
+  })
+
+  it('keeps the old watch until a snapshot that comes after the pong', async () => {
+    const { clock, house, db, run } = await collecting('2026-12-14T08:00', [bell], ['doorbell'])
+    house.past(bell, { '2026-12-14T07:00': 'press' })
+    await run()
+    await clock.to('2026-12-14T09:00')
+    const snapshot = Promise.withResolvers<void>()
+    // The snapshot of the other sensor arrives at once.
+    house.slow = async (id) => (id === bell.id ? snapshot.promise : undefined)
+    db.saveSelection([bell, desk], ['doorbell', 'presence:office'])
+    db.saveSelection([bell, dryer], ['doorbell', 'cycles:dryer'])
+    await settle()
+    await clock.to('2026-12-14T09:00:40')
+    house.set(bell, 'press')
+    snapshot.resolve()
+    await settle()
+    expect(house.watchers.size).toBe(1)
+    await clock.to('2026-12-14T10:00')
+    expect(factsOn(db, today).doorbell).toMatchObject({ numerator: 1, validSeconds: hours(2) })
+    db.saveSelection([meter], ['grid'])
+    expect(house.watchers.size).toBe(0)
+  })
+
+  it('loses no press between the pong and the snapshot of the real adapter', async () => {
+    const clock = new FakeClock('2026-12-14T09:00')
+    const home = new FakeHome()
+    const db = openStore(':memory:', clock.now)
+    const front = sensor('event.front', 'doorbell', { registryId: null })
+    const hall = sensor('binary_sensor.hall', 'motion:hall', { registryId: null })
+    db.saveSelection([front], ['doorbell'])
+    home.states = [state(front.id, iso('07:00:00'), '07:00:00'), state(hall.id, 'off')]
+    const stop = await start(() => open(home), db, clock)
+    await settle()
+    await clock.to(Date.parse(iso('08:30:00')))
+    home.silent.add('get_states')
+    db.saveSelection([front, hall], ['doorbell', 'motionNights:hall'])
+    await settle()
+    expect(home.sent.at(-1)?.type).toBe('get_states')
+    expect(home.sent.filter((m) => m.type === 'ping').length).toBeGreaterThan(1)
+    const press = state(front.id, iso('08:30:00'), '08:30:00')
+    home.change(press)
+    const { id } = home.sent.at(-1)!
+    // The snapshot contains this press. The next one is newer, so both watches deliver it.
+    home.change(state(front.id, iso('08:30:01'), '08:30:01'))
+    home.push({ id, type: 'result', success: true, result: [press, state(hall.id, 'off')] })
+    home.silent.clear()
+    await settle()
+    await clock.to(Date.parse(iso('09:00:00')))
+    expect(factsOn(db, today).doorbell).toMatchObject({ numerator: 2, validSeconds: hours(1) })
+    expect(home.sent.filter((m) => m.type === 'unsubscribe_events')).toHaveLength(1)
+    stop()
   })
 
   it('does not disturb a run or a room when another sensor is added or relabelled', async () => {

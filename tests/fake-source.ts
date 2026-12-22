@@ -90,10 +90,13 @@ export class FakeHouse {
   opens = 0
   /** A new connection and a ping wait for this. */
   delay: Promise<void> | null = null
+  /** The snapshot of an entity waits for this. */
+  slow: (id: string) => Promise<void> = async () => {}
   requests: { ids: string[]; from: string; to: string }[] = []
   watched: string[][] = []
   watchers = new Set<Watcher>()
   connection = { alive: false }
+  connections: { alive: boolean }[] = []
 
   constructor(clock: FakeClock, ...items: Item[]) {
     this.clock = clock
@@ -106,6 +109,7 @@ export class FakeHouse {
     if (!this.online) throw new Error('The connection to Home Assistant is lost')
     const connection = { alive: true }
     this.connection = connection
+    this.connections.push(connection)
     const check = async () => {
       if (!connection.alive) throw new Error('The connection to Home Assistant is lost')
     }
@@ -137,18 +141,18 @@ export class FakeHouse {
 
   watch(connection: { alive: boolean }, items: Item[], emit: Watcher['emit']) {
     this.watched.push(items.map((i) => i.id))
-    const watcher = { items, emit }
+    const watcher: Watcher = { items: [], emit }
     let cancelled = false
-    queueMicrotask(() => {
+    this.watchers.add(watcher)
+    const snapshot = (item: Item) => {
       if (cancelled || !connection.alive) return
-      this.watchers.add(watcher)
-      for (const item of items) {
-        const last = this.log.findLast((c) => c.id === item.id)
-        const value = last?.value === 'press' ? 'available' : (last?.value ?? null)
-        const time = last?.at ?? this.clock.time
-        emit({ at: time, role: item.role!, value, id: `${item.id}@${time}` })
-      }
-    })
+      watcher.items.push(item)
+      const last = this.log.findLast((c) => c.id === item.id)
+      const value = last?.value === 'press' ? 'available' : (last?.value ?? null)
+      const time = last?.at ?? this.clock.time
+      emit({ at: time, role: item.role!, value, id: `${item.id}@${time}` })
+    }
+    for (const item of items) void this.slow(item.id).then(() => snapshot(item))
     return () => {
       cancelled = true
       this.watchers.delete(watcher)

@@ -1,4 +1,4 @@
-import type { Source } from './ha.ts'
+import type { Inventory, Source } from './ha.ts'
 import { stepCycle, type CycleState, type Observation, type Profile } from './measure.ts'
 import { factsFor, importHistory, isGrid, YEARS } from './reconcile.ts'
 import { planOf, split, type Confirmed, type Store } from './store.ts'
@@ -79,6 +79,30 @@ function resumeAt(db: Store, now: number): number {
   return measured > now && measured - now < DAY ? measured : now
 }
 
+/** Keeps one watch. The one before it ends when the new one has its snapshot, so no event is lost. */
+function watcher(source: Source, receive: (entity: string, o: Observation) => void) {
+  let watched = '[]'
+  const running: { stop: () => void }[] = []
+  return (items: Confirmed[]) => {
+    const key = JSON.stringify(items.map((i) => [i.id, i.role, i.unit]))
+    if (key === watched) return
+    watched = key
+    const own = { stop: () => {} }
+    running.push(own)
+    const endOlder = () => {
+      for (const { stop } of running.splice(0, running.indexOf(own))) stop()
+    }
+    if (!items.length) return endOlder()
+    const entities = new Map(items.map((i) => [i.role, i.id]))
+    const waiting = new Set(entities.keys())
+    own.stop = source.watch(items, (o) => {
+      // An event that both watches deliver has one id.
+      receive(entities.get(o.role)!, o)
+      if (waiting.delete(o.role) && !waiting.size) endOlder()
+    })
+  }
+}
+
 /**
  * The live evidence of one connection, from the first `update` on. An error of `check` means that the
  * evidence ended.
@@ -90,9 +114,6 @@ function follow(source: Source, db: Store, clock: Clock) {
   let plan = planOf(db.selection())
   let checkpoint = resumeAt(db, clock.now())
   let ended = false
-  let watched = '[]'
-  let cancel = () => {}
-  let replaced: (() => void)[] = []
 
   const advance = (end: number) => {
     if (end <= checkpoint) return
@@ -109,7 +130,8 @@ function follow(source: Source, db: Store, clock: Clock) {
   const receive = (entity: string, { role, value, at, id }: Observation) => {
     const track = tracks.get(role)
     const key = `${role} ${id}`
-    if (ended || track?.source !== entity || seen.has(key)) return
+    // A role that returns gets the snapshot that it had before.
+    if (ended || track?.source !== entity || (!track.fresh && seen.has(key))) return
     seen.add(key)
     if (seen.size > REMEMBERED) seen.delete(seen.values().next().value!)
     const now = clock.now()
@@ -128,6 +150,8 @@ function follow(source: Source, db: Store, clock: Clock) {
     }
   }
 
+  const watch = watcher(source, receive)
+
   /** Applies the selection. */
   const update = () => {
     plan = planOf(db.selection())
@@ -139,14 +163,7 @@ function follow(source: Source, db: Store, clock: Clock) {
       const entity = readable.includes(item) ? item.id : null
       tracks.set(item.role, trackOf(item, entity, checkpoint, tracks.get(item.role)))
     }
-    const key = JSON.stringify(readable.map((i) => [i.id, i.role, i.unit]))
-    if (key === watched) return
-    watched = key
-    // The old watch goes on until the new one has its snapshot. Shared events have one id.
-    replaced.push(cancel)
-    const entities = new Map(readable.map((i) => [i.role, i.id]))
-    const emit = (o: Observation) => receive(entities.get(o.role)!, o)
-    cancel = readable.length ? source.watch(readable, emit) : () => {}
+    watch(readable)
   }
 
   const search = async () => {
@@ -162,13 +179,7 @@ function follow(source: Source, db: Store, clock: Clock) {
       const now = clock.now()
       if (now - checkpoint > STALL || checkpoint - now > DAY)
         throw new Error('The clock or this process stood still')
-      const old = replaced
-      replaced = []
-      try {
-        await source.ping()
-      } finally {
-        for (const stop of old) stop()
-      }
+      await source.ping()
       if (ended) return
       // Everything before the ping was sent has arrived. The time after it is not proven yet.
       advance(now)
@@ -177,7 +188,6 @@ function follow(source: Source, db: Store, clock: Clock) {
     },
     end: () => {
       ended = true
-      cancel()
       source.close()
     },
   }
@@ -185,16 +195,29 @@ function follow(source: Source, db: Store, clock: Clock) {
 
 type Session = ReturnType<typeof follow>
 
+/** Never waits, so no owner action can come between the reads and the session. */
+function begin(source: Source, inventory: Inventory, db: Store, clock: Clock): Session {
+  db.setZone(source.info.zone)
+  db.matchInventory(inventory)
+  const session = follow(source, db, clock)
+  session.update()
+  return session
+}
+
 /** Errors of a source and of SQLite are short, and hold no token or address. */
 const reason = (error: unknown) => (error instanceof Error ? error.message : 'unknown error')
 
-async function connect(open: () => Promise<Source>) {
-  const source = await open()
-  try {
-    return { source, inventory: await source.inventory() }
-  } catch (error) {
-    source.close()
-    throw error
+/** Logs one line per outage. */
+function reporter(what: string) {
+  let reported = false
+  return {
+    failed: (error: unknown) => {
+      if (!reported) console.warn(`${what}: ${reason(error)}`)
+      reported = true
+    },
+    recovered: () => {
+      reported = false
+    },
   }
 }
 
@@ -212,28 +235,43 @@ function importer(db: Store, clock: Clock) {
   let running = false
   let done = ''
   let revision = 0
+  const { failed, recovered } = reporter('The history import failed')
   return {
     request: () => {
       revision++
       wanted = true
     },
     run: async (source: Source, connected: () => boolean) => {
-      const due = dueDate(db, clock.now())
-      if (running || (!wanted && (!due || done === due))) return
-      const mine = revision
+      if (running) return
       running = true
-      wanted = false
       try {
+        const due = dueDate(db, clock.now())
+        if (!wanted && (!due || done === due)) return
+        const mine = revision
+        wanted = false
         const current = () => connected() && revision === mine
         if (await importHistory(source, db, clock.now(), current)) done = due
         else wanted = true
+        recovered()
       } catch (error) {
-        done = due
-        console.warn(`The history import failed: ${reason(error)}`)
+        // The store failed, so the next check tries again.
+        wanted = true
+        failed(error)
       } finally {
         running = false
       }
     },
+  }
+}
+
+/** Deletes facts that are too old, once per day. */
+function expirer(db: Store, clock: Clock) {
+  let done = ''
+  return () => {
+    const today = dueDate(db, clock.now())
+    if (!today || done === today) return
+    db.expire(Temporal.PlainDate.from(today).subtract({ years: YEARS }).toString())
+    done = today
   }
 }
 
@@ -246,10 +284,10 @@ export async function start(
   let session = null as Session | null
   let busy = false
   let stopped = false
-  let reported = false
-  let expired = ''
   let ticks = 0
   const history = importer(db, clock)
+  const expire = expirer(db, clock)
+  const { failed, recovered } = reporter('Collection stopped')
 
   const needed = () => !stopped && db.active()
   const end = () => {
@@ -259,16 +297,27 @@ export async function start(
   }
   const fail = (error: unknown) => {
     end()
-    // One line per outage is enough, and none when the owner stopped the collection.
-    if (!reported && needed()) console.warn(`Collection stopped: ${reason(error)}`)
-    reported = true
+    try {
+      if (!needed()) return // The owner knows about a pause.
+    } catch {
+      // The store itself fails, which needs a report.
+    }
+    failed(error)
   }
 
-  const expire = () => {
-    const today = dueDate(db, clock.now())
-    if (!today || expired === today) return
-    db.expire(Temporal.PlainDate.from(today).subtract({ years: YEARS }).toString())
-    expired = today
+  const connect = async () => {
+    const source = await open()
+    try {
+      const inventory = await source.inventory()
+      // The owner can pause or stop during the wait.
+      if (!needed()) return source.close()
+      session = begin(source, inventory, db, clock)
+    } catch (error) {
+      source.close()
+      throw error
+    }
+    db.connected = true
+    recovered()
   }
 
   const tick = async () => {
@@ -279,17 +328,7 @@ export async function start(
       if (!db.active()) return end()
       ticks++
       await session?.check(ticks % SEARCH === 0).catch(fail)
-      if (!session && needed()) {
-        const { source, inventory } = await connect(open)
-        // The owner can pause or stop during the wait.
-        if (!needed()) return source.close()
-        db.setZone(source.info.zone)
-        db.matchInventory(inventory)
-        session = follow(source, db, clock)
-        session.update()
-        db.connected = true
-        reported = false
-      }
+      if (!session && needed()) await connect()
       // The import runs beside the checks, because it can take long.
       const own = session
       if (own) void history.run(own.source, () => session === own)
