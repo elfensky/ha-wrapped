@@ -369,6 +369,16 @@ describe('failures', () => {
     expect(lines.join()).not.toMatch(/fixture-secret|private_room|disk|2026-12-14/)
   })
 
+  it('of the store during a save are not shown', async () => {
+    await boot('standalone')
+    vi.spyOn(store(), 'selection').mockImplementation(() => {
+      throw new Error(`disk error near ${SECRET}`)
+    })
+    const reply = await post('/api/selection', { items: [], ids: [] })
+    expect(reply.status).toBe(500)
+    expect(reply.text).not.toMatch(/fixture-secret|disk/)
+  })
+
   it('of the owner are no log line', async () => {
     await boot('standalone')
     expect((await post('/api/delete', { ids: ['nonsense'] })).status).toBe(400)

@@ -295,9 +295,9 @@ export function routesOf(home: Home): Map<string, Route> {
     const items = await unchanged(itemsOf(body.items))
     // The rules run without the store first, so that no error of the store reaches the page.
     let settled: [Item[], string[]] = [[], []]
-    const { selection } = store
+    const selection = store.selection()
     const keep = (...kept: typeof settled) => void (settled = kept)
-    checked(() => saveSelection({ selection, saveSelection: keep }, items, ids))
+    checked(() => saveSelection({ selection: () => selection, saveSelection: keep }, items, ids))
     outdate()
     store.saveSelection(...settled)
     return null
