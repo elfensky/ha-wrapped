@@ -124,7 +124,8 @@ button:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
   text-decoration: none;
@@ -302,6 +303,9 @@ select {
 .notice,
 .box.problem {
   border-left: 5px solid var(--pop);
+}
+.fields [aria-invalid='true'] {
+  border: 2px solid var(--ink);
 }
 .fields .problem:not(:empty) {
   font-weight: 600;

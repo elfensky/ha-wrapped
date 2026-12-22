@@ -1,20 +1,25 @@
+import type { Item } from '../src/ha.ts'
 import { button, el, type Child } from './dom.ts'
 import { alertBox, box, footer, hero, showsOf } from './parts.ts'
 import { sampleOf, samples, titleOf } from './samples.ts'
-import { outcomeOf, type Wizard } from './wizard.ts'
+import { nameOf, outcomeOf, selectedItems, type Wizard } from './wizard.ts'
 
 const notice = (...children: Child[]) => el('div', { class: 'box notice' }, ...children)
 
 /** What stays open, and what the save changes for stored stories. */
 function notices(w: Wizard, outcome: ReturnType<typeof outcomeOf>): Child[] {
   const { chosen, open, blocked, empty, restarted, stopped } = outcome
-  const names = open.map((i) => i.label).join(', ')
+  const list = (items: Item[]) => items.map((i) => nameOf(w, i)).join(', ')
+  const drafts = selectedItems(w).filter((i) => w.drafts.has(i))
   const toReview = button('Answer in Review', () => w.go(2), { class: 'choice' })
   const waiting =
-    open.length > 0 &&
+    (open.length > 0 || drafts.length > 0) &&
     notice(
-      el('p', {}, `These devices still need an answer: ${names}.`),
-      el('p', {}, blocked ? 'Answer or skip them before you save.' : 'The save leaves them out.'),
+      open.length > 0 && el('p', {}, `These devices still need an answer: ${list(open)}.`),
+      open.length > 0 &&
+        el('p', {}, blocked ? 'Answer or skip them before you save.' : 'The save leaves them out.'),
+      drafts.length > 0 && el('p', {}, `You did not submit your answer for: ${list(drafts)}.`),
+      drafts.length > 0 && el('p', {}, 'The save does not use what you typed or chose there.'),
       toReview,
     )
   if (blocked) return [waiting]

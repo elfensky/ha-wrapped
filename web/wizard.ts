@@ -45,8 +45,10 @@ export type Wizard = {
   ids: Set<string>
   step: number
   filter: { text: string; area: string; others: boolean }
-  /** Confirmed devices whose answer the owner wants to change. */
-  open: Set<Item>
+  /** Confirmed devices whose answer the owner wants to change, with the role to return to. */
+  open: Map<Item, Item['role']>
+  /** Typed or chosen values that the owner did not submit, by device and field. */
+  drafts: Map<Item, Map<string, string>>
   skipped: Set<Item>
   /** The story of the example in the preview. */
   example: string
@@ -82,10 +84,16 @@ const readyIds = (w: Wizard) =>
 
 export const chosenIds = (w: Wizard) => readyIds(w).filter((id) => w.ids.has(id))
 
+/** The label, with the entity id when another device has the same label. */
+export const nameOf = (w: Wizard, item: Item) =>
+  w.items.some((i) => i !== item && i.label === item.label)
+    ? `${item.label} (${item.id})`
+    : item.label
+
 /** Names the source devices of a match. */
 export function sourcesOf(w: Wizard, { aliases }: Match): string {
   const items = aliasesOf(selectedItems(w))
-  return aliases.map((alias) => items.get(alias)?.label ?? alias).join(' + ')
+  return aliases.map((alias) => nameOf(w, items.get(alias)!)).join(' + ')
 }
 
 /** An approval, a request and an answer hold only for the state that the owner approved. */
@@ -105,7 +113,10 @@ export function measureOf(item: Item): string {
 /** A role of this kind in this area. Without a room or a name that it needs, only the kind. */
 export function roleFor(w: Wizard, item: Item, kind: string, area = item.area): string {
   if (kind === 'grid' || kind === 'plug' || kind === 'flap') return kind
-  const others = selectedItems(w).filter((i) => i !== item)
+  // A deselected device keeps its name, so that its chosen story cannot move to another device.
+  const others = w.items
+    .filter((i) => i !== item && (i.selected || i.role))
+    .map((i) => ({ ...i, selected: true }))
   const plain: Item = { ...item, area, kind: kind as Kind, role: null, selected: true }
   return assignRoles([...others, plain]).at(-1)!.role ?? kind
 }

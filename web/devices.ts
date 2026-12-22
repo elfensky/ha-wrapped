@@ -2,7 +2,7 @@ import type { Item, Kind } from '../src/ha.ts'
 import type { Status } from '../src/store.ts'
 import { button, el, type Child } from './dom.ts'
 import { box, checkbox, footer, hero } from './parts.ts'
-import { edited, missingItems, selectedItems, type Wizard } from './wizard.ts'
+import { edited, measureOf, missingItems, roleFor, selectedItems, type Wizard } from './wizard.ts'
 
 const states: Record<Status['state'], string> = {
   idle: 'Connected · Collects nothing yet',
@@ -30,6 +30,10 @@ export const detailsOf = (item: Item) =>
 function toggle(w: Wizard, item: Item, selected: boolean) {
   item.selected = selected
   w.skipped.delete(item)
+  // A device that gets its name from its label gets it now. A later one must not take the name.
+  const kind = measureOf(item)
+  if (selected && !item.role && (kind === 'doorbell' || kind === 'cycle'))
+    item.role = roleFor(w, item, kind)
   edited(w)
 }
 

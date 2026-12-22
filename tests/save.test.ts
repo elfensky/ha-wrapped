@@ -54,6 +54,14 @@ describe('a save without stories', () => {
     await save()
     expect(selection).toMatchObject({ ids: [], items: [] })
   })
+
+  it('is possible after the owner removed a stored device without a story', async () => {
+    await mount([savedMeter])
+    field('Main meter').click()
+    toReview()
+    await save()
+    expect(selection).toMatchObject({ ids: [], items: [] })
+  })
 })
 
 describe('stories that restart', () => {
@@ -133,6 +141,19 @@ describe('devices with one role', () => {
     click('Use Desk air')
     expect((await save()).ids).toEqual(['air:Office'])
     expect(version('presence:Office')).toBe(1)
+  })
+
+  it('blocks the save when a chosen new story waits for an answer', async () => {
+    await mount([air, secondAir])
+    field('Desk air').click()
+    toReview()
+    field('Office air').click()
+    back()
+    back()
+    field('Shelf air').click()
+    toPreview()
+    expect(page()).toMatch(/answer: Desk air, Shelf air\..+before you save/)
+    expect(button('Save selection').disabled).toBe(true)
   })
 
   it('names new devices without an answer, and does not let them block other stories', async () => {

@@ -184,6 +184,24 @@ describe('devices', () => {
     expect(field('Main meter').checked).toBe(false)
   })
 
+  it('tries again only once at a time, and shows that it does', async () => {
+    api.inventory.mockRejectedValueOnce(new Error('Home Assistant is away'))
+    mountSetup(root, api)
+    await settle()
+    const late = Promise.withResolvers<Setup>()
+    api.inventory.mockReturnValueOnce(late.promise)
+    button('Try again').focus()
+    click('Try again')
+    click('Trying again…')
+    expect(button('Trying again…').getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(button('Trying again…'))
+    expect(api.inventory).toHaveBeenCalledTimes(2)
+    late.reject(new Error('Still away'))
+    await settle()
+    expect(alertText()).toContain('Still away')
+    expect(document.activeElement).toBe(button('Try again'))
+  })
+
   it('names the demo', async () => {
     await mount([meter], { demo: true })
     expect(page()).toMatch(/demo.+fictional/i)
@@ -338,7 +356,7 @@ describe('review', () => {
     for (const label of labels('Ring')) (label.control as HTMLInputElement).click()
     toReview()
     for (let i = 0; i < rings.length; i++) {
-      choose('What does Ring measure?', 'Doorbell presses')
+      choose('What does Ring (event.ring) measure?', 'Doorbell presses')
       buttons('Use this measurement')[0]!.click()
     }
     field('Ring 2').click()

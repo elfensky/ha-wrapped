@@ -24,6 +24,7 @@ import {
   provider,
   roomless,
   root,
+  save,
   savedMeter,
   secondProvider,
   settle,
@@ -273,5 +274,35 @@ describe('AI consent', () => {
     click('Send')
     await settle()
     expect(api.suggest).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes no approval and sends nothing while a request runs', async () => {
+    await mount([savedMeter])
+    const late = Promise.withResolvers<Match[]>()
+    api.suggest.mockReturnValue(late.promise)
+    await previewed()
+    expect(field('I approve').disabled).toBe(false)
+    approve()
+    click('Send')
+    expect(field('I approve').disabled).toBe(true)
+    expect(button('Send').disabled).toBe(true)
+    late.resolve([])
+    await settle()
+    expect(field('I approve').disabled).toBe(false)
+  })
+
+  it('neither uses nor announces an answer that arrives after the save', async () => {
+    await mount([savedMeter], { ids: ['grid'] })
+    const late = Promise.withResolvers<Match[]>()
+    api.suggest.mockReturnValue(late.promise)
+    await previewed()
+    approve()
+    click('Send')
+    click('Review matches →')
+    await save()
+    const before = page()
+    late.resolve([idea('Too late')])
+    await settle()
+    expect(page()).toBe(before)
   })
 })

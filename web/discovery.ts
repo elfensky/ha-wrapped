@@ -12,7 +12,15 @@ import {
   storyRow,
 } from './parts.ts'
 import { titleOf } from './samples.ts'
-import { edited, matchesOf, messageOf, PROMPTS, selectedItems, type Wizard } from './wizard.ts'
+import {
+  edited,
+  matchesOf,
+  messageOf,
+  nameOf,
+  PROMPTS,
+  selectedItems,
+  type Wizard,
+} from './wizard.ts'
 
 /** Runs one call. A reply that arrives after an edit belongs to an older state, and is discarded. */
 async function ask<T>(w: Wizard, busy: string, call: () => Promise<T>, use: (reply: T) => string) {
@@ -62,7 +70,7 @@ function send(w: Wizard) {
 function requestBox(w: Wizard, request: RequestPreview): HTMLElement {
   const label = w.setup.providers.find((p) => p.id === request.provider)?.label ?? ''
   const items = aliasesOf(selectedItems(w))
-  const names = request.devices.map(({ alias }) => `${alias} = ${items.get(alias)?.label ?? ''}`)
+  const names = request.devices.map(({ alias }) => `${alias} = ${nameOf(w, items.get(alias)!)}`)
   return box(
     'This is the complete request',
     el('p', {}, `Provider: ${label} (${request.provider})`),
@@ -118,6 +126,13 @@ function request(w: Wizard): Child[] {
     ai.approved = approved
     ai.paint()
   }
+  const approval = checkbox(
+    ai.approved,
+    approve,
+    'approve',
+    'I approve exactly this request. Send it once.',
+  )
+  approval.querySelector('input')!.disabled = !!ai.busy
   return [
     button('Review request', () => review(w), {
       class: 'choice',
@@ -126,8 +141,7 @@ function request(w: Wizard): Child[] {
     }),
     !ai.provider && el('p', { class: 'hint' }, 'Choose a provider first.'),
     ai.request && requestBox(w, ai.request),
-    ai.request &&
-      checkbox(ai.approved, approve, 'approve', 'I approve exactly this request. Send it once.'),
+    ai.request && approval,
     button('Send', () => send(w), {
       class: 'primary',
       id: 'send',

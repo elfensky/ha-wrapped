@@ -23,7 +23,8 @@ const initial = (api: Api, setup: Setup): State => ({
   ids: new Set(setup.ids),
   step: 0,
   filter: { text: '', area: '', others: false },
-  open: new Set(),
+  open: new Map(),
+  drafts: new Map(),
   skipped: new Set(),
   example: '',
   saving: false,
@@ -67,6 +68,8 @@ async function save(w: Wizard, finish: (ids: string[]) => void) {
     w.refresh()
     return
   }
+  // An answer of the AI Task that is still on its way has no use after the save.
+  edited(w)
   finish(ids)
 }
 
@@ -114,7 +117,13 @@ export function mountSetup(root: HTMLElement, api: Api, done?: () => void): void
     return w
   }
 
+  let loading = false
   const load = async () => {
+    if (loading) return
+    loading = true
+    const running = stage.querySelector('#retry')
+    running?.setAttribute('aria-disabled', 'true')
+    running?.replaceChildren('Trying again…')
     say('Reading the devices of Home Assistant…')
     try {
       const w = start(await api.inventory())
@@ -127,6 +136,8 @@ export function mountSetup(root: HTMLElement, api: Api, done?: () => void): void
         hero('Meet your home.', 'The devices are not available.'),
         el('div', { class: 'body' }, alertBox(messageOf(error), retry)),
       )
+    } finally {
+      loading = false
     }
   }
   stage.append(hero('Meet your home.', 'Reading the devices of Home Assistant…'))
