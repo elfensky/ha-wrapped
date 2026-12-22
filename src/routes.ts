@@ -3,7 +3,7 @@ import { baseOf, withoutStream } from './catalogue.ts'
 import { previewRequest, suggest, type RequestPreview } from './discovery.ts'
 import type { Inventory, Item, Source } from './ha.ts'
 import { isRecord } from './history.ts'
-import type { Fact, Profile } from './measure.ts'
+import type { Profile } from './measure.ts'
 import { YEARS } from './reconcile.ts'
 import { needOf, scopeOf } from './selection.ts'
 import { prepare, saveSelection } from './setup.ts'
@@ -26,6 +26,7 @@ export type Home = {
     | 'saveSelection'
     | 'matchInventory'
     | 'removed'
+    | 'newestVersions'
     | 'pause'
     | 'resume'
     | 'deleteStories'
@@ -101,16 +102,24 @@ function itemOf(value: unknown, own: Item[]): Item {
   }
 }
 
-/** The devices of each story, unless its newest days come from an earlier setup. */
-function sourcesOf({ items, versions }: Selection, ids: string[], facts: Fact[]) {
-  const entries = ids.flatMap((id): [string, string][] => {
-    const { roles, facts: metrics } = needOf(id)
+/** The mapping version of the last setup of each story, and the devices of it. */
+function setupsOf(
+  { items, versions, ids }: Selection,
+  removed: string[],
+  newest: Map<string, number>,
+) {
+  const setups = [...ids, ...removed].map((id) => {
+    const { roles, facts } = needOf(id)
+    const own = versions[scopeOf(roles[0]!)]?.version
+    // The version of a removed story can be a later one, without any day.
+    const last = ids.includes(id) ? own : Math.max(...facts.map((f) => newest.get(f) ?? 0))
     const used = items.filter((i) => roles.includes(withoutStream(i.role)))
-    const measured = facts.filter((f) => metrics.includes(f.metric)).map((f) => f.mappingVersion)
-    const isPresent = used.some((i) => versions[scopeOf(i.role)]?.version === Math.max(...measured))
-    return isPresent ? [[id, used.map((i) => i.label).join(', ')]] : []
+    return { id, last, source: last === own ? used.map((i) => i.label).join(', ') : '' }
   })
-  return Object.fromEntries(entries)
+  return {
+    versions: Object.fromEntries(setups.map(({ id, last }) => [id, last])),
+    sources: Object.fromEntries(setups.map(({ id, source }) => [id, source])),
+  }
 }
 
 function isDate(text: string): boolean {
@@ -124,6 +133,7 @@ function isDate(text: string): boolean {
 }
 
 const later = (a: string, b: string) => (a > b ? a : b)
+const earlier = (a: string, b: string) => (a < b ? a : b)
 
 function recapOf({ demo, store }: Home, query: URLSearchParams): Recap {
   const period = periods.find((p) => p === query.get('period'))
@@ -148,7 +158,7 @@ function recapOf({ demo, store }: Home, query: URLSearchParams): Recap {
   const first = status.earliest && later(status.earliest, oldest)
   const stories = summarize(facts, period, window, {
     previous: before ? store.read(before) : undefined,
-    sources: sourcesOf(selection, shown, facts),
+    ...setupsOf(selection, removed, store.newestVersions()),
     lastImport: status.lastImport ?? undefined,
   })
   return {
@@ -162,7 +172,7 @@ function recapOf({ demo, store }: Home, query: URLSearchParams): Recap {
     next:
       windowFor(today, period, zone, today).start === window.start
         ? null
-        : shiftAnchor(anchor, period, 1),
+        : earlier(shiftAnchor(anchor, period, 1), today),
     status,
     demo,
     ids: selection.ids,

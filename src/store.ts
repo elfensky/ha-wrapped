@@ -85,6 +85,8 @@ export type Store = {
    * read by no selected story.
    */
   removed: () => string[]
+  /** The newest mapping version with a fact, by metric. */
+  newestVersions: () => Map<string, number>
   /** Deletes everything, also from the free space of the file. */
   reset: () => void
 
@@ -274,7 +276,7 @@ function factTable(db: Database) {
     ORDER BY date, metric, version`)
   const measured = db.prepare(`SELECT ${columns}, live FROM facts WHERE numerator IS NOT NULL`)
   const first = db.prepare('SELECT min(date) AS date FROM facts WHERE numerator IS NOT NULL')
-  const metrics = db.prepare('SELECT DISTINCT metric FROM facts')
+  const newest = db.prepare('SELECT metric, max(version) AS version FROM facts GROUP BY metric')
   const expire = db.prepare('DELETE FROM facts WHERE date < ?')
   const remove = db.prepare('DELETE FROM facts WHERE metric = ?')
 
@@ -292,7 +294,7 @@ function factTable(db: Database) {
     read: (from: string, to: string) => range.all(from, to).map((row) => ({ ...row }) as Fact),
     measured: () =>
       new Map(measured.all().map((row) => [factKey(row as Fact), row.live === 1] as const)),
-    metrics: () => metrics.all().map((row) => row.metric as string),
+    newest: () => new Map(newest.all().map((row) => [row.metric as string, row.version as number])),
     earliest: () => (first.get()?.date ?? null) as string | null,
     expire: (before: string) => void expire.run(before),
     remove: (metric: string) => void remove.run(metric),
@@ -417,11 +419,12 @@ export function openStore(path: string, now: () => number = Date.now): Store {
       const kept = planOf(next).metrics
       transact(db, () => {
         for (const metric of own) if (!kept.has(metric)) facts.remove(metric)
-        set('selection', prune(next, facts.metrics()))
+        set('selection', prune(next, [...facts.newest().keys()]))
       })
       changed()
     },
-    removed: () => removedFrom(selection(), facts.metrics()),
+    removed: () => removedFrom(selection(), [...facts.newest().keys()]),
+    newestVersions: facts.newest,
     reset: () => {
       transact(db, () => db.exec('DELETE FROM facts; DELETE FROM state;'))
       changed()

@@ -156,6 +156,14 @@ describe('a comparison', () => {
     expect(compare(value, previous, unit)).toBe(expected)
   })
 
+  it.each([
+    [7, 5, '2 runs more than the same days before. The number for those days is an estimate.'],
+    [5, 5, 'About the same as on the same days before. The number for those days is an estimate.'],
+  ])('of %d with an estimate of %d says so', (value, previous, expected) => {
+    const more = { value, previous, previousEstimated: true, unit: 'runs', bins: bins(1, 2) }
+    expect(comparisonOf(summary('cycles', more))).toBe(expected)
+  })
+
   it('says why there is none', () => {
     expect(compare(5, null, 'h', bins(5, null))).toMatch(/^No comparison.+these dates/)
     expect(compare(5, null, 'h')).toMatch(/^No comparison.+before/)

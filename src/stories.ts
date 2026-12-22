@@ -14,6 +14,8 @@ export type Summary = {
   quality: Quality
   lastImport: string
   previous: number | null
+  /** Whether `previous` comes from estimated days, also in part. */
+  previousEstimated: boolean
   /** Whether `value` is not rounded, so that a 0 or a 100% is a real one. */
   exact: boolean
 }
@@ -24,6 +26,8 @@ export type SummarizeOptions = {
   /** Source text by metric, such as `presence:office`. */
   sources?: Record<string, string>
   lastImport?: string
+  /** The present mapping version by metric. By default, the newest one of the window. */
+  versions?: Record<string, number | undefined>
   /** Facts of the window that `comparisonFor` returns. */
   previous?: Fact[]
 }
@@ -285,14 +289,17 @@ export function summarize(
       const metric = story.id + scope
       const title = titleOf(story, scope, options.labels ?? {})
       const newestFirst = [...versions.keys()].sort((a, b) => b - a)
-      return newestFirst.map((version, i): Summary => {
+      const present = options.versions?.[metric] ?? newestFirst[0]
+      return newestFirst.map((version): Summary => {
         const { slots, whole, coverage } = evidence(story, scope, version, days, current, w.zone)
         const before = evidence(story, scope, version, pastDays, pastFacts, w.zone)
         const raw = story.value(slots)
         const value = rounded(raw)
+        const previous = past && whole && before.whole ? rounded(story.value(before.slots)) : null
+        const isEarlier = version !== present
         return {
-          id: i ? `${metric}@${version}` : metric,
-          title: i ? `${title} (earlier setup, version ${version})` : title,
+          id: isEarlier ? `${metric}@${version}` : metric,
+          title: isEarlier ? `${title} (earlier setup, version ${version})` : title,
           value,
           unit: story.unit,
           bins: groups.map(({ label, includes }) => {
@@ -307,7 +314,8 @@ export function summarize(
           source: options.sources?.[metric] ?? '',
           quality: qualityOf(slots),
           lastImport: options.lastImport ?? '',
-          previous: past && whole && before.whole ? rounded(story.value(before.slots)) : null,
+          previous,
+          previousEstimated: previous !== null && qualityOf(before.slots) === 'estimated',
           exact: value === raw,
         }
       })

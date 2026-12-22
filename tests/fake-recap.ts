@@ -77,7 +77,7 @@ export function reply(period: Period, anchor: string): Recap {
     today,
     zone: ZONE,
     previous: shiftAnchor(day, period, -1),
-    next: current ? null : shiftAnchor(day, period, 1),
+    next: current ? null : [shiftAnchor(day, period, 1), today].sort()[0]!,
     demo,
     status,
     ids,
@@ -111,6 +111,7 @@ export const summary = (id: string, more: Partial<Summary> = {}): Summary => ({
   quality: 'observed',
   lastImport: '',
   previous: null,
+  previousEstimated: false,
   exact: true,
   ...more,
 })
