@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import type { Server } from 'node:http'
 import { baseOf } from './ha.ts'
 import { createServer, stopServer, type Config } from './server.ts'
+import { requireAdminRule } from './supervisor.ts'
 
 type Environment = Record<string, string | undefined>
 
@@ -60,9 +61,13 @@ export function configFrom(env: Environment): Config {
 }
 
 /** Runs the service until a signal. Returns null when it cannot start. */
-export async function run(env: Environment): Promise<Server | null> {
+export async function run(
+  env: Environment,
+  supervisor = 'http://supervisor',
+): Promise<Server | null> {
   try {
     const config = configFrom(env)
+    if (config.mode === 'ingress') await requireAdminRule(supervisor, config.token)
     const server = await createServer(config)
     let stopping = false
     const stop = async () => {

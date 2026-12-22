@@ -29,7 +29,13 @@ export async function stop(target = server) {
 const common = { host: '127.0.0.1', port: 0, assets: folder }
 const home = { url: 'http://ha.example:8123', token: SECRET, database: ':memory:' }
 
-type Changes = { publicOrigin?: string; database?: string; url?: string; port?: number }
+type Changes = {
+  publicOrigin?: string
+  database?: string
+  url?: string
+  token?: string
+  port?: number
+}
 
 export async function boot(mode: Config['mode'], more: Changes = {}): Promise<Server> {
   const config: Config =
