@@ -11,7 +11,10 @@ function notices(w: Wizard, outcome: ReturnType<typeof outcomeOf>): Child[] {
   const { chosen, open, blocked, empty, restarted, stopped } = outcome
   const list = (items: Item[]) => items.map((i) => nameOf(w, i)).join(', ')
   const drafts = selectedItems(w).filter((i) => w.drafts.has(i))
-  const toReview = button('Answer in Review', () => w.go(2), { class: 'choice' })
+  const toReview = button('Answer in Review', () => w.go(2), {
+    class: 'choice',
+    disabled: w.saving,
+  })
   const waiting =
     (open.length > 0 || drafts.length > 0) &&
     notice(
@@ -23,6 +26,10 @@ function notices(w: Wizard, outcome: ReturnType<typeof outcomeOf>): Child[] {
       toReview,
     )
   if (blocked) return [waiting]
+  const isStored = w.setup.ids.length > 0 || w.setup.items.some((i) => i.selected)
+  const unsaved = isStored
+    ? 'Your changes are not stored yet. They apply after you save.'
+    : 'Nothing is stored yet. Collection starts after you save.'
   const isRestart = restarted.length > 0 || stopped.some((s) => s.restarts)
   return [
     waiting,
@@ -48,7 +55,7 @@ function notices(w: Wizard, outcome: ReturnType<typeof outcomeOf>): Child[] {
       'p',
       {},
       chosen.length
-        ? 'Nothing is stored yet. Collection starts after you save.'
+        ? unsaved
         : empty
           ? 'No story is selected, so there is nothing to save. Go back to choose one.'
           : 'No story is selected, so this save stops the collection. Stored days stay until you delete them on the recap page.',
