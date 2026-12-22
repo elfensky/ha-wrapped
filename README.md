@@ -16,7 +16,7 @@ Read these limits first:
 
 The demo shows a fictional home. It does not connect to Home Assistant, and it stores nothing.
 
-You need Docker Engine 25 or later with Docker Compose v2. There is no published image yet, so your computer builds it.
+You need Docker Engine 28 or later with Docker Compose v2. In an earlier version, other computers on the same network can reach a port that is published only on `127.0.0.1`. There is no published image yet, so your computer builds it.
 
 ```sh
 git clone https://github.com/elfensky/ha-wrapped.git
@@ -26,7 +26,7 @@ docker compose up --detach
 
 Open <http://127.0.0.1:8080> on the same computer. To stop the demo, run `docker compose down`.
 
-The service is plain JavaScript, so it runs on both platforms of the base image: amd64 and arm64.
+The service is plain JavaScript, so it runs on amd64 and arm64.
 
 ## Connect your home
 
@@ -48,7 +48,7 @@ Do these steps in the folder `ha-wrapped`. The commands are for Linux, macOS or 
    sudo chmod 400 secrets/ha_token
    ```
 
-4. Create the file `.env` with these lines. Replace the example address with the address of your Home Assistant. Use an IP address or a DNS name, because a name that ends in `.local` may not work in a container.
+4. Create the file `.env` with these lines. Replace the example address with the address of your Home Assistant. Use an IP address or a DNS name, because a name that ends in `.local` may not work in a container. Do not use `localhost` or `127.0.0.1`: in the container, they are the container itself.
 
    ```sh
    COMPOSE_FILE=compose.yaml:compose.home.yaml
@@ -65,10 +65,15 @@ Do these steps in the folder `ha-wrapped`. The commands are for Linux, macOS or 
 
 Git ignores `secrets/` and `.env`, and neither enters the image. Never put the token in `.env` or in a Compose file.
 
-The service reads the token only when it starts. After a change of the token, restart it:
+To change the token, run this command, paste the new token, press Enter, and then press Ctrl+D.
 
 ```sh
 sudo tee secrets/ha_token > /dev/null
+```
+
+The service reads the token only when it starts, so restart it:
+
+```sh
 docker compose restart
 ```
 
@@ -78,15 +83,18 @@ HA Wrapped only reads from Home Assistant. The one exception is an AI request th
 
 ## Access
 
-Docker publishes the port only on `127.0.0.1`, so only the same computer can open the page. HA Wrapped has no login of its own. Never publish the port on another address: the service checks the host name of a request, but a client that is not a browser can forge it. For access from another device, put a reverse proxy on the same computer. The proxy must use https, must ask for a login, and must admit only the owner. Add its exact address to `.env`, for example `PUBLIC_ORIGIN=https://recap.example`, or `PUBLIC_ORIGIN=https://recap.example:8443` when the port is not 443. The address has no path and no final slash. The proxy must keep the `Host` header, and must forward the headers `Origin` and `Sec-Fetch-Site` unchanged. Then run `docker compose up --detach` again.
+Docker publishes the port only on `127.0.0.1`. With Docker Engine 28 or later, only the same computer can open the page. HA Wrapped has no login of its own. Never publish the port on another address: the service checks the host name of a request, but a client that is not a browser can forge it. For access from another device, put a reverse proxy on the same computer. The proxy must use https, must ask for a login, and must admit only the owner. Add its exact address to `.env`, for example `PUBLIC_ORIGIN=https://recap.example`, or `PUBLIC_ORIGIN=https://recap.example:8443` when the port is not 443. The address has no path and no final slash. The proxy must keep the `Host` header, and must forward the headers `Origin` and `Sec-Fetch-Site` unchanged. Then run `docker compose up --detach` again.
 
 ## What is stored
 
 The volume `data` holds one SQLite database with:
 
-- a summary of each day for each story, such as seconds of presence or kWh
-- the chosen stories and devices, with their names, rooms and entity ids
-- the time zone, the times of a pause, and the times of the last check and the last import
+- a summary of each day for each story, such as seconds of presence or kWh, with the measured time and its quality
+- the chosen stories and the start date of each setup
+- the chosen devices: name, room, entity id, registry id, kind, unit and use, and the start and idle power of an appliance on a power plug
+- the entity ids of chosen devices that Home Assistant no longer has
+- the time zone, and the times of each pause
+- the times of the last check and the last import, and the dates whose import failed
 
 These are never stored:
 
@@ -114,13 +122,19 @@ The backup contains the names of your devices and rooms. Keep it private. It doe
 Stop the service first, because a copy of a database in use can be damaged.
 
 ```sh
-mkdir -p backup
+mkdir -p -m 700 backup
 docker compose stop
 docker compose run --rm -T wrapped tar -C /data -cf - . > backup/ha-wrapped.tar
 docker compose start
 ```
 
-To restore, stop the service and replace the data. The second command deletes the present data.
+To restore, check the backup first:
+
+```sh
+tar -tf backup/ha-wrapped.tar ./ha-wrapped.db
+```
+
+The command must print `./ha-wrapped.db` and no error. If it does not, stop here, because the next step deletes the present data. Then stop the service and replace the data:
 
 ```sh
 docker compose stop
