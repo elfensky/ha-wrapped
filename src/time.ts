@@ -20,10 +20,10 @@ const binPeriod = {
   decade: 'year',
 } as const
 
-const midnight = (date: Temporal.PlainDate, zone: string) =>
+export const midnight = (date: Temporal.PlainDate, zone: string) =>
   date.toZonedDateTime(zone).epochMilliseconds
 
-const localDate = (ms: number, zone: string) =>
+export const localDate = (ms: number, zone: string) =>
   Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone).toPlainDate()
 
 function firstDay(date: Temporal.PlainDate, period: Period): Temporal.PlainDate {

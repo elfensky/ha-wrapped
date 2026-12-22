@@ -1,0 +1,287 @@
+import { nightEndOf, percent, round, type Fact, type Quality } from './measure.ts'
+import { bins, comparisonFor, localDate, midnight, type Period, type Window } from './time.ts'
+
+export type Summary = {
+  id: string
+  title: string
+  value: number | null
+  unit: string
+  bins: { label: string; value: number | null }[]
+  /** Percentage of the expected time that was measured and used. */
+  coverage: number
+  source: string
+  quality: Quality
+  lastImport: string
+  previous: number | null
+}
+
+export type SummarizeOptions = {
+  /** Display names by scope. */
+  labels?: Record<string, string>
+  /** Source text by metric, such as `presence:office`. */
+  sources?: Record<string, string>
+  lastImport?: string
+  /** Facts of the window that `comparisonFor` returns. */
+  previous?: Fact[]
+}
+
+type Day = { date: string; start: number; end: number }
+
+/** The facts of one local day, or null when the story cannot use that day. */
+type Slot = { main: Fact; other?: Fact } | null
+
+type Story = {
+  id: string
+  /** Title without a scope. */
+  title: string
+  /** Follows the scope label in a title. */
+  suffix: string
+  unit: string
+  /** The main fact, when it is not the story id. */
+  fact?: string
+  /** A second fact that every used day needs. */
+  other?: string
+  /** A share of the night in `other`. Its coverage is that of the whole day. */
+  night?: true
+  usable?: (main: Fact) => boolean
+  value: (days: Slot[]) => number | null
+}
+
+const complete = (f: Fact) => f.validSeconds >= f.expectedSeconds
+
+const used = (days: Slot[]) => days.filter((d) => d !== null)
+
+function components(facts: Fact[]) {
+  let [numerator, denominator] = [0, 0]
+  for (const f of facts) {
+    numerator += f.numerator ?? 0
+    denominator += f.denominator ?? 0
+  }
+  return { numerator, denominator }
+}
+
+const sum =
+  (divisor = 1) =>
+  (days: Slot[]) => {
+    const facts = used(days).map((d) => d.main)
+    return facts.length ? round(components(facts).numerator / divisor) : null
+  }
+
+function share(days: Slot[]) {
+  const { numerator, denominator } = components(used(days).map((d) => d.main))
+  return percent(numerator, denominator)
+}
+
+function gap(days: Slot[]) {
+  const occupied = components(used(days).map((d) => d.main))
+  const clear = components(used(days).flatMap((d) => d.other ?? []))
+  if (!occupied.denominator || !clear.denominator) return null
+  return round(occupied.numerator / occupied.denominator - clear.numerator / clear.denominator)
+}
+
+function streak(days: Slot[]) {
+  if (!used(days).length) return null
+  let [longest, current] = [0, 0]
+  for (const day of days) {
+    current = day?.main.numerator === 0 ? current + 1 : 0
+    longest = Math.max(longest, current)
+  }
+  return longest
+}
+
+const stories: Story[] = [
+  { id: 'presence', title: 'Presence', suffix: ' presence', unit: 'h', value: sum(3600) },
+  {
+    id: 'motionNights',
+    title: 'Motion nights',
+    suffix: ' motion nights',
+    unit: 'nights',
+    value: sum(),
+  },
+  {
+    id: 'grid',
+    title: 'Grid electricity',
+    suffix: ' grid electricity',
+    unit: 'kWh',
+    value: sum(),
+  },
+  {
+    id: 'gridNight',
+    title: 'Overnight grid share',
+    suffix: ' overnight grid share',
+    unit: '%',
+    other: 'grid',
+    night: true,
+    usable: complete,
+    value: share,
+  },
+  { id: 'air', title: 'Air', suffix: ' air', unit: '%', value: share },
+  {
+    id: 'airGap',
+    title: 'Air gap',
+    suffix: ' air gap',
+    unit: 'ppm',
+    fact: 'airGap.occupied',
+    other: 'airGap.clear',
+    value: gap,
+  },
+  { id: 'cycles', title: 'Appliance runs', suffix: '', unit: 'loads', value: sum() },
+  { id: 'doorbell', title: 'Doorbell', suffix: '', unit: 'presses', value: sum() },
+  {
+    id: 'quiet',
+    title: 'Quiet doorbell days',
+    suffix: ' quiet days',
+    unit: 'days',
+    fact: 'doorbell',
+    usable: (f) => complete(f) && f.quality === 'observed',
+    value: streak,
+  },
+  { id: 'flap', title: 'Pet flap', suffix: '', unit: 'openings', value: sum() },
+  {
+    id: 'flapNight',
+    title: 'Overnight flap share',
+    suffix: ' overnight share',
+    unit: '%',
+    other: 'flap',
+    night: true,
+    usable: complete,
+    value: share,
+  },
+]
+
+/** Metric, then mapping version, then date. */
+type Index = Map<string, Map<number, Map<string, Fact>>>
+
+function index(facts: Fact[], days: Day[]): Index {
+  const dates = new Set(days.map((d) => d.date))
+  const result: Index = new Map()
+  for (const f of facts) {
+    if (!dates.has(f.date)) continue
+    const versions = result.get(f.metric) ?? new Map<number, Map<string, Fact>>()
+    result.set(f.metric, versions)
+    const byDate = versions.get(f.mappingVersion) ?? new Map<string, Fact>()
+    versions.set(f.mappingVersion, byDate)
+    byDate.set(f.date, f)
+  }
+  return result
+}
+
+/** The window's local days. A month always has daily bins. */
+const daysOf = (w: Window): Day[] =>
+  bins({ ...w, period: 'month' }).map(({ start, end }) => ({
+    date: localDate(start, w.zone).toString(),
+    start,
+    end,
+  }))
+
+function binLabel(start: number, period: Period, zone: string): string {
+  const date = localDate(start, zone)
+  switch (period) {
+    case 'week':
+      return date.toLocaleString('en', { weekday: 'short' })
+    case 'month':
+      return String(date.day)
+    case 'quarter':
+    case 'year':
+      return date.toLocaleString('en', { month: 'short' })
+    case 'decade':
+      return String(date.year)
+  }
+}
+
+/** Reads one story, scope and mapping version over a list of days. */
+function evidence(
+  story: Story,
+  scope: string,
+  version: number,
+  days: Day[],
+  facts: Index,
+  zone: string,
+) {
+  const series = (id: string) => facts.get(id + scope)?.get(version)
+  const mains = series(story.fact ?? story.id)
+  const others = story.other ? series(story.other) : undefined
+  let [valid, expected] = [0, 0]
+  let whole = true
+  const slots = days.map(({ date, start, end }): Slot => {
+    const main = mains?.get(date)
+    const other = others?.get(date)
+    const measured = story.night ? other : main
+    const span = story.id === 'motionNights' ? midnightToNightEnd(date, zone) : (end - start) / 1000
+    expected += measured?.expectedSeconds ?? span
+    const ready = main && main.numerator !== null && (story.usable?.(main) ?? true)
+    if (!ready || !measured || (story.other && !other)) {
+      whole = false
+      return null
+    }
+    valid += measured.validSeconds
+    whole &&= complete(main) && complete(measured)
+    return { main, other }
+  })
+  return { slots, whole, coverage: percent(valid, expected) ?? 0 }
+}
+
+const midnightToNightEnd = (date: string, zone: string) =>
+  (nightEndOf(date, zone) - midnight(Temporal.PlainDate.from(date), zone)) / 1000
+
+function qualityOf(slots: Slot[]): Quality {
+  const facts = used(slots).flatMap((d) => [d.main, d.other ?? d.main])
+  if (!facts.length) return 'missing'
+  return facts.some((f) => f.quality === 'estimated') ? 'estimated' : 'observed'
+}
+
+function titleOf(story: Story, scope: string, labels: Record<string, string>): string {
+  const slug = scope.slice(1)
+  if (!slug) return story.title
+  const words = slug.replaceAll('_', ' ')
+  return (labels[slug] ?? words.charAt(0).toUpperCase() + words.slice(1)) + story.suffix
+}
+
+/** Story summaries of the facts whose dates lie in `w`. Mapping versions stay separate. */
+export function summarize(
+  facts: Fact[],
+  period: Period,
+  w: Window,
+  options: SummarizeOptions = {},
+): Summary[] {
+  const window: Window = { ...w, period }
+  const days = daysOf(window)
+  const current = index(facts, days)
+  const past = options.previous ? comparisonFor(window) : null
+  const pastDays = past ? daysOf(past) : []
+  const pastFacts = index(options.previous ?? [], pastDays)
+  const groups = bins(window).map((bin) => ({
+    label: binLabel(bin.start, period, w.zone),
+    includes: (day: Day | undefined) => !!day && day.start >= bin.start && day.start < bin.end,
+  }))
+
+  return stories.flatMap((story) =>
+    [...current].flatMap(([factMetric, versions]) => {
+      const [factId = ''] = factMetric.split(':')
+      if (factId !== (story.fact ?? story.id)) return []
+      const scope = factMetric.slice(factId.length)
+      const metric = story.id + scope
+      const title = titleOf(story, scope, options.labels ?? {})
+      const newestFirst = [...versions.keys()].sort((a, b) => b - a)
+      return newestFirst.map((version, i): Summary => {
+        const { slots, whole, coverage } = evidence(story, scope, version, days, current, w.zone)
+        const before = evidence(story, scope, version, pastDays, pastFacts, w.zone)
+        return {
+          id: i ? `${metric}@${version}` : metric,
+          title: i ? `${title} (earlier setup, version ${version})` : title,
+          value: story.value(slots),
+          unit: story.unit,
+          bins: groups.map(({ label, includes }) => ({
+            label,
+            value: story.value(slots.filter((_, day) => includes(days[day]))),
+          })),
+          coverage,
+          source: options.sources?.[metric] ?? '',
+          quality: qualityOf(slots),
+          lastImport: options.lastImport ?? '',
+          previous: past && whole && before.whole ? story.value(before.slots) : null,
+        }
+      })
+    }),
+  )
+}
