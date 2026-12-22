@@ -1,0 +1,17 @@
+# Added to compose.yaml, this connects a real home. The variables come from the file .env.
+services:
+  wrapped:
+    environment:
+      MODE: standalone
+      HA_URL: ${HA_URL:?is the address of Home Assistant}
+      HA_TOKEN_FILE: /run/secrets/ha_token
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    secrets: [ha_token]
+    volumes: ['data:/data']
+
+secrets:
+  ha_token:
+    file: ./secrets/ha_token
+
+volumes:
+  data:

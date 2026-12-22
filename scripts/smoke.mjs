@@ -1,0 +1,111 @@
+// Runs the image as README.md tells: the demo, then a synthetic home with a restart, a backup and a
+// restore. It needs Docker, Node and a free port 8080. It touches no other volume or secret.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import console from 'node:console'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import process from 'node:process'
+import { connectHome, readDemo, readHome, resetHome } from '../tests/journey.ts'
+import { TOKEN } from '../tests/synthetic-home.ts'
+
+const BASE = 'http://127.0.0.1:8080'
+const folder = mkdtempSync(join(tmpdir(), 'wrapped-smoke-'))
+const token = join(folder, 'token')
+const extra = join(folder, 'smoke.yaml')
+writeFileSync(token, TOKEN)
+// The user of the container is not the owner of this file.
+chmodSync(token, 0o644)
+const fake = {
+  build: '.',
+  command: ['node', '/fake/synthetic-home.ts'],
+  healthcheck: { disable: true },
+  volumes: ['./tests/synthetic-home.ts:/fake/synthetic-home.ts:ro'],
+}
+// JSON is YAML.
+writeFileSync(extra, JSON.stringify({ services: { fake }, secrets: { ha_token: { file: token } } }))
+
+const docker = (args, input) =>
+  execFileSync('docker', args, {
+    input,
+    env: { ...process.env, HA_URL: 'http://fake:8123', PUBLIC_ORIGIN: '' },
+    stdio: [input ? 'pipe' : 'ignore', 'pipe', 'inherit'],
+    maxBuffer: 64 * 1024 * 1024,
+  })
+const composeWith =
+  (...files) =>
+  (args, input) =>
+    docker(
+      ['compose', '-p', 'ha-wrapped-smoke', ...files.flatMap((file) => ['-f', file]), ...args],
+      input,
+    )
+const demo = composeWith('compose.yaml')
+const home = composeWith('compose.yaml', 'compose.home.yaml', extra)
+const start = ['up', '--detach', '--build', '--wait', '--wait-timeout', '60']
+const inside = (...command) =>
+  demo(['exec', '-T', 'wrapped', ...command])
+    .toString()
+    .trim()
+
+async function tryDemo() {
+  demo(start)
+  assert.equal(demo(['port', 'wrapped', '8080']).toString().trim(), '127.0.0.1:8080')
+  assert.equal(inside('id', '-u'), '1000')
+  assert.deepEqual(inside('ls', '-A', '/app').split('\n').sort(), [
+    'index.html',
+    'main.js',
+    'recap.css',
+    'server.mjs',
+    'style.css',
+  ])
+  await readDemo(BASE)
+  demo(['down'])
+  console.log('The demo tells all six families.')
+}
+
+/** Stops the service, and checks that it had the time to close its database. */
+function stop() {
+  home(['stop', 'wrapped'])
+  const id = home(['ps', '--all', '--quiet', 'wrapped']).toString().trim()
+  assert.equal(docker(['inspect', '--format', '{{.State.ExitCode}}', id]).toString().trim(), '0')
+  assert.ok(!docker(['inspect', id]).includes(TOKEN), 'The container settings show the token')
+  assert.ok(!home(['logs', 'wrapped']).includes(TOKEN), 'The log shows the token')
+}
+
+async function tryHome() {
+  home(start)
+  await connectHome(BASE)
+  // From here on, only the volume can hold the recap.
+  home(['stop', 'fake'])
+  stop()
+  home([...start, 'wrapped'])
+  await readHome(BASE)
+  console.log('A restart keeps the selection and the recap.')
+
+  stop()
+  const run = ['run', '--rm', '-T', 'wrapped']
+  const backup = home([...run, 'tar', '-C', '/data', '-cf', '-', '.'])
+  home(['down', '--volumes'])
+  home([...run, 'sh', '-c', 'rm -f /data/* && tar -C /data -xf -'], backup)
+  home([...start, 'wrapped'])
+  await readHome(BASE)
+  console.log('A restore into a new volume keeps the selection and the recap.')
+
+  await resetHome(BASE)
+  stop()
+  console.log('A reset works with a read-only container.')
+}
+
+try {
+  await tryDemo()
+  await tryHome()
+} catch (error) {
+  // First, because the log is also absent when Docker itself fails.
+  console.error(error)
+  process.exitCode = 1
+  console.error(home(['logs', '--no-color']).toString())
+} finally {
+  home(['down', '--volumes', '--remove-orphans', '--rmi', 'local'])
+  rmSync(folder, { recursive: true, force: true })
+}
