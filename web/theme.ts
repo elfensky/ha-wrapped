@@ -1,30 +1,45 @@
-const KEY = 'ha-wrapped-theme'
-export const themes = { system: 'System', light: 'Light', dark: 'Dark' }
-export type Theme = keyof typeof themes
+import { el } from './dom.ts'
 
-function apply(theme: Theme): Theme {
+const KEY = 'ha-wrapped-theme'
+const themes = { system: 'System', light: 'Light', dark: 'Dark' }
+type Theme = keyof typeof themes
+
+function apply(theme: Theme): void {
   const { dataset } = document.documentElement
   if (theme === 'system') delete dataset.theme
   else dataset.theme = theme
-  return theme
 }
 
 /** Applies the theme that the owner chose, also on an earlier visit. */
-export function openTheme(): Theme {
+export function openTheme(): void {
   let theme = document.documentElement.dataset.theme
   try {
     theme = localStorage.getItem(KEY) ?? theme
   } catch {
     // A browser can refuse the storage. The choice then lasts as long as the page.
   }
-  return apply(theme === 'light' || theme === 'dark' ? theme : 'system')
+  apply(theme === 'light' || theme === 'dark' ? theme : 'system')
 }
 
-export function chooseTheme(theme: Theme): void {
+function chooseTheme(theme: Theme): void {
   apply(theme)
   try {
     localStorage.setItem(KEY, theme)
   } catch {
     // As above.
   }
+}
+
+/** The top row of a page: its own part, and the choice of the theme. */
+export function topRow(own: HTMLElement | false | undefined): HTMLElement {
+  const current = document.documentElement.dataset.theme ?? 'system'
+  const change = () => chooseTheme(select.value as Theme)
+  const select = el(
+    'select',
+    { id: 'theme', change },
+    ...Object.entries(themes).map(([value, name]) =>
+      el('option', { value, selected: value === current }, name),
+    ),
+  )
+  return el('div', { class: 'row settings' }, el('span', {}, own), el('label', {}, 'Theme', select))
 }

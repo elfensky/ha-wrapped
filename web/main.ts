@@ -1,5 +1,4 @@
 import { api } from './api.ts'
-import { button, el } from './dom.ts'
 import { mountRecap, opening } from './recap.ts'
 import { mountSetup } from './setup.ts'
 import { openTheme } from './theme.ts'
@@ -15,9 +14,7 @@ function recap() {
 
 /** The wizard from the recap, with a way back that saves nothing. */
 function setup() {
-  const stage = el('div')
-  root.replaceChildren(button('← Back to the recap', recap, { class: 'back' }), stage)
-  mountSetup(stage, api, recap)
+  mountSetup(root, api, recap, recap)
   focusTitle()
 }
 
@@ -26,8 +23,9 @@ async function start() {
   root.replaceChildren(opening('', start))
   if (isRetry) focusTitle()
   try {
-    const { ids } = await api.recap('week', '')
-    if (ids.length) mountRecap(root, api, setup)
+    const { ids, stories, status } = await api.recap('week', '')
+    // The owner can read and delete stored days also after the last story was removed.
+    if (ids.length || stories.length || status.earliest !== null) mountRecap(root, api, setup)
     else mountSetup(root, api, recap)
   } catch (error) {
     root.replaceChildren(opening(messageOf(error), start))

@@ -4,7 +4,6 @@ import type { Api, Recap } from './api.ts'
 import { baseOf, captionOf, noData, type Caption } from './captions.ts'
 import { dayCount, type Range } from './format.ts'
 import { titleOf } from './samples.ts'
-import type { Theme } from './theme.ts'
 
 /** A period, and a date in it. An empty anchor is today. */
 export type View = { period: Period; anchor: string }
@@ -34,7 +33,6 @@ export type Page = {
   expanded: boolean
   /** The bar that the owner read last, or -1. */
   bin: number
-  theme: Theme
   confirm: Confirm | null
   /** An action of the owner runs. */
   busy: boolean

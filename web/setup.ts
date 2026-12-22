@@ -5,6 +5,7 @@ import { button, el, swap } from './dom.ts'
 import { alertBox, hero } from './parts.ts'
 import { preview } from './preview.ts'
 import { review } from './review.ts'
+import { topRow } from './theme.ts'
 import { chosenIds, edited, messageOf, PROMPTS, selectedItems, type Wizard } from './wizard.ts'
 
 const steps = [
@@ -73,15 +74,24 @@ async function save(w: Wizard, finish: (ids: string[]) => void) {
   finish(ids)
 }
 
-/** Shows the setup wizard in `root`. Calls `done` after a successful save. */
-export function mountSetup(root: HTMLElement, api: Api, done?: () => void): void {
+/**
+ * Shows the setup wizard in `root`. Calls `done` after a successful save. `back` leaves the wizard
+ * without a save.
+ */
+export function mountSetup(
+  root: HTMLElement,
+  api: Api,
+  done?: () => void,
+  back?: () => void,
+): void {
   const nav = el('nav', { 'aria-label': 'Setup steps' })
   const stage = el('div')
   const status = el('p', { role: 'status', class: 'sr' })
   const say = (text: string) => {
     status.textContent = text
   }
-  root.replaceChildren(el('article', {}, nav, stage, status))
+  const leave = back && button('← Back to the recap', back)
+  root.replaceChildren(topRow(leave), el('article', {}, nav, stage, status))
 
   const finish = (ids: string[]) => {
     nav.replaceChildren()
@@ -93,6 +103,8 @@ export function mountSetup(root: HTMLElement, api: Api, done?: () => void): void
 
   const start = (setup: Setup): Wizard => {
     const refresh = () => {
+      // Behind another page, a failed save would stay unseen.
+      if (leave) leave.disabled = w.saving
       swap(nav, ...navigation(w))
       swap(stage, ...steps[w.step]!.draw(w))
     }
