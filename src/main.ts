@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { parseEnergy } from './energy-config.ts'
 import type { Server } from 'node:http'
 import { baseOf } from './ha.ts'
 import { createServer, stopServer, type Config } from './server.ts'
@@ -48,7 +49,10 @@ export function configFrom(env: Environment): Config {
     case 'standalone': {
       const url = baseOf(env.HA_URL ?? '')
       const token = tokenFrom(env.HA_TOKEN_FILE)
-      return { mode: 'standalone', ...listener, publicOrigin, url, token, database }
+      const energy = env.ENERGY_FILE
+        ? parseEnergy(readFileSync(env.ENERGY_FILE, 'utf8'))
+        : undefined
+      return { mode: 'standalone', ...listener, publicOrigin, url, token, database, energy }
     }
     case 'ingress': {
       const token = env.SUPERVISOR_TOKEN

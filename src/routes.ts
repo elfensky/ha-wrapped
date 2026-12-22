@@ -16,6 +16,7 @@ type Seen = { info: Source['info']; inventory: Inventory }
 
 /** What the owner sees and does. The demo has its own, without Home Assistant or storage. */
 export type Home = {
+  energy?: import('./energy-service.ts').Reports
   demo: boolean
   store: Pick<
     Store,
@@ -136,7 +137,7 @@ function isDate(text: string): boolean {
 const later = (a: string, b: string) => (a > b ? a : b)
 const earlier = (a: string, b: string) => (a < b ? a : b)
 
-function recapOf({ demo, store }: Home, query: URLSearchParams): Recap {
+function recapOf({ demo, store, energy }: Home, query: URLSearchParams): Recap {
   const period = periods.find((p) => p === query.get('period'))
   if (!period) throw invalid('period')
   // Without a zone nothing is stored yet, so the page shows only the way to the setup.
@@ -168,6 +169,7 @@ function recapOf({ demo, store }: Home, query: URLSearchParams): Recap {
     to: window.end > window.start ? localDate(window.end - 1, zone).toString() : null,
     today,
     zone,
+    energy: energy && { solar: !!energy.solar },
     // The same day of the period before can lie outside of the ten years, or before the first day.
     previous: first && first < from ? later(shiftAnchor(anchor, period, -1), first) : null,
     next:
@@ -333,7 +335,7 @@ export function routesOf(home: Home): Map<string, Route> {
     return null
   }
 
-  return new Map<string, Route>([
+  const routes = new Map<string, Route>([
     ['/api/inventory', { method: 'GET', answer: async () => setupOf(home, await read()) }],
     ['/api/recap', { method: 'GET', answer: (query) => recapOf(home, query) }],
     ['/api/preview', { method: 'POST', answer: preview }],
@@ -343,4 +345,7 @@ export function routesOf(home: Home): Map<string, Route> {
     ['/api/delete', { method: 'POST', answer: remove }],
     ['/api/reset', { method: 'POST', answer: reset }],
   ])
+  if (home.energy) routes.set('/api/costs', { method: 'GET', answer: home.energy.costs })
+  if (home.energy?.solar) routes.set('/api/solar', { method: 'POST', answer: home.energy.solar })
+  return routes
 }

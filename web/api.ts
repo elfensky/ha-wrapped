@@ -21,6 +21,7 @@ export type Setup = {
 }
 
 export type Recap = {
+  energy?: { solar: boolean }
   period: Period
   /** Inclusive local dates. `to` is null before the first completed day. */
   from: string
@@ -60,7 +61,7 @@ const FAILED = 'The service did not answer as expected. Try again.'
 // Longer than the slowest answer of Home Assistant that the service waits for.
 const PATIENCE = 90_000
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+export async function call<T>(path: string, body?: unknown): Promise<T> {
   const post = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

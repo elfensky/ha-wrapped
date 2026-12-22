@@ -1,0 +1,281 @@
+.costs {
+  container-type: inline-size;
+  background: var(--paper);
+  border-radius: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.costs .cost-cover {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+  padding: clamp(22px, 3cqw, 44px) 5%;
+  background: light-dark(#ffd072, #50341f);
+  border-radius: 18px 18px 0 0;
+  font-size: clamp(15px, 1.35cqw, 19px);
+}
+.costs .cost-cover svg {
+  display: block;
+  width: 100%;
+  max-width: 550px;
+  margin: auto;
+}
+.costs h1 {
+  margin: 12px 0;
+  font-size: clamp(32px, 4.65cqw, 64px);
+}
+.costs .pricing {
+  margin: 0;
+  padding: 0 5%;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.costs .pricing p {
+  margin: 0 0 12px;
+  max-width: 75ch;
+}
+.costs summary {
+  padding: 12px 0;
+  color: var(--pop);
+}
+.costs summary:hover {
+  text-decoration: underline;
+}
+
+.costs .cost-split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 5%;
+  padding: clamp(22px, 3cqw, 42px) 5%;
+}
+.costs h2 {
+  font-size: clamp(24px, 2.45cqw, 35px);
+  font-weight: 850;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  scroll-margin-top: 20px;
+}
+.costs h3 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+.costs .cost-rank {
+  align-self: start;
+  position: sticky;
+  top: 16px;
+}
+.costs .cost-modes {
+  display: flex;
+  margin: 17px 0 10px;
+  gap: 4px;
+  padding: 4px;
+  background: var(--well);
+  border-radius: 25px;
+}
+.costs .cost-modes button {
+  flex: 1;
+  padding: 8px;
+  min-height: 40px;
+  border-radius: 24px;
+  text-align: center;
+}
+.costs .cost-modes [aria-pressed='true'] {
+  color: var(--paper);
+  background: var(--ink);
+}
+.costs ol {
+  position: relative;
+  max-height: max(240px, 65vh);
+  overflow: auto;
+  padding: 6px;
+  margin: 0 -6px;
+  list-style: none;
+}
+.costs li {
+  margin: 0 0 3px;
+}
+.costs li button,
+.costs .in-room button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) fit-content(53%);
+  gap: 8px 12px;
+  align-items: baseline;
+  padding: 13px 15px;
+  border-radius: 13px;
+}
+.costs li button:hover,
+.costs .in-room button:hover {
+  background: var(--well);
+}
+.costs li [aria-pressed='true'] {
+  background: var(--well);
+  box-shadow: inset 0 0 0 2px var(--pop);
+}
+.costs li small {
+  font-weight: 400;
+}
+.costs li span:last-of-type,
+.costs .in-room span {
+  text-align: right;
+}
+.costs li svg {
+  grid-column: 1 / -1;
+  background: var(--line);
+  fill: var(--bar);
+  border-radius: 4px;
+}
+.costs li [aria-pressed='true'] svg {
+  fill: var(--pop);
+}
+.costs .cost-value {
+  color: var(--pop);
+  font-size: clamp(18px, 1.8cqw, 26px);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+.costs .cost-months,
+.costs .in-room {
+  margin-top: 20px;
+  padding-top: 17px;
+  border-top: 1px solid var(--line);
+}
+.costs .cost-months {
+  container-type: inline-size;
+}
+.costs .cost-bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  margin: 20px 0 8px;
+  row-gap: 12px;
+}
+.costs .cost-bars button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: clamp(11px, 2.2cqw, 14px);
+}
+.costs .cost-bars svg {
+  display: block;
+  fill: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+.costs .cost-bars text {
+  text-anchor: middle;
+  fill: var(--ink);
+  font-size: 14px;
+}
+.costs .part rect {
+  fill: var(--well);
+  stroke: var(--pop);
+  stroke-width: 2px;
+  stroke-dasharray: 4 3;
+}
+.costs .absent svg {
+  background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 8px);
+}
+.costs .cost-bars [aria-checked='true'] {
+  color: var(--pop);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.costs .cost-bars [aria-checked='true'] svg {
+  fill: var(--pop);
+  border-color: var(--pop);
+}
+.costs .cost-bars button:focus-visible {
+  position: relative;
+}
+.costs output {
+  display: block;
+  font-weight: 650;
+}
+.costs .cost-months output {
+  padding-top: 8px;
+  font-size: 14px;
+}
+.costs .cost-months details {
+  margin: 0;
+}
+.costs table {
+  color: var(--ink);
+}
+.costs th:not(:first-child) {
+  text-align: right;
+}
+.costs td {
+  padding: 7px 0 7px 5px;
+}
+.costs .in-room {
+  margin-top: 4px;
+}
+.costs .in-room button {
+  padding: 12px 6px;
+  color: var(--pop);
+}
+.costs .cost-scenario {
+  margin-top: 20px;
+  padding: 20px 5%;
+  border-radius: 16px;
+  background: var(--mint);
+}
+.costs .cost-scenario div {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.costs .cost-scenario input {
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  cursor: pointer;
+}
+.costs .cost-scenario output {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+.costs .return-rank {
+  min-height: 44px;
+  color: var(--pop);
+}
+
+@container (max-width: 805px) {
+  .costs .cost-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .costs .cost-rank {
+    position: static;
+  }
+  .costs ol {
+    max-height: 320px;
+  }
+}
+@container (max-width: 620px) {
+  .costs .cost-cover {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding-bottom: 14px;
+  }
+  .costs .cost-cover svg {
+    max-width: 300px;
+  }
+}
+@container (max-width: 385px) {
+  .costs .cost-bars {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .costs .cost-bars svg {
+    height: 84px;
+  }
+  .costs table {
+    font-size: 12px;
+  }
+}

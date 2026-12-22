@@ -37,6 +37,8 @@ export type Source = {
   info: { name: string; zone: string }
   inventory: () => Promise<Inventory>
   history: (items: Item[], w: Window) => Promise<Observation[]>
+  /** Hourly kWh changes for the selected statistics between two instants in milliseconds. */
+  energyChanges?: (ids: string[], start: number, end: number) => Promise<unknown>
   /**
    * Emits the current state of every item, then changes, and returns a cancel function. A
    * watch that cannot start, or an `emit` that throws, ends the connection. `ping` then
@@ -354,6 +356,15 @@ export async function connect(
       info,
       inventory: () => readInventory(ha),
       history: (items, w) => readHistory({ command: ha.command, get }, items, w),
+      energyChanges: (ids, start, end) =>
+        ha.command('recorder/statistics_during_period', {
+          start_time: new Date(start).toISOString(),
+          end_time: new Date(end).toISOString(),
+          statistic_ids: ids,
+          period: 'hour',
+          units: { energy: 'kWh' },
+          types: ['change'],
+        }),
       watch: (...watched) => watch(ha, ...watched),
       ping: async () => void (await ha.command('ping', {}, QUICK)),
       close: () => ha.end(new Error('The connection to Home Assistant is closed')),

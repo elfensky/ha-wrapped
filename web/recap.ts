@@ -114,7 +114,7 @@ function view(p: Page): Child[] {
     topRow(recap.demo && el('span', { class: 'tag' }, 'Fictional demo')),
     el(
       'article',
-      { 'aria-busy': p.loading && 'true' },
+      { class: 'recap', 'aria-busy': p.loading && 'true' },
       ...navigation(p, recap),
       !!p.problem && el('div', { class: 'body' }, failed(p.problem, retry)),
       ...(current ? [...story(p, recap, current), picker(p, entries, current)] : empty(p, recap)),
