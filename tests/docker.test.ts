@@ -100,6 +100,8 @@ describe('the image', () => {
   })
 
   it('takes only the bundle from the build', () => {
+    // A clone keeps the file rights of its user, who can be the only one that may read.
+    expect(dockerfile).toMatch(/^RUN npm run build && chmod -R a\+rX dist$/m)
     expect(lastStage.match(/^(COPY|ADD) .*/gm)).toEqual(['COPY --from=build /build/dist ./'])
   })
 
