@@ -52,7 +52,12 @@ function pauseControl(p: Page, { status }: Recap): Child[] {
     act(
       p,
       () => p.api.pause(!isPaused),
-      () => void p.load(p.wanted, isPaused ? 'Collection runs again.' : 'Collection is paused.'),
+      () => {
+        // The next reply can fail, and the page must not show the old state.
+        const state = isPaused ? 'collecting' : 'paused'
+        p.recap = { ...p.recap!, status: { ...p.recap!.status, state } }
+        void p.load(p.wanted, isPaused ? 'Collection runs again.' : 'Collection is paused.')
+      },
     )
   return [
     button(isPaused ? 'Resume collection' : 'Pause collection', () => void change(), {
@@ -76,15 +81,42 @@ const question = (title: string, ...children: Child[]) =>
     ...children,
   )
 
+const namesOf = (ids: string[]) => ids.map(titleOf).join(' and ')
+
+/**
+ * By the rule of the store, a deletion keeps only the facts that a chosen story reads. `sharing`
+ * are those stories. `lost` are the removed stories of this page that need a deleted fact.
+ */
+function effectOf({ ids, stories }: Recap, id: string) {
+  const own = needOf(id).facts
+  const reads = (facts: string[]) => (i: string) => needOf(i).facts.some((f) => facts.includes(f))
+  const chosen = ids.filter((i) => i !== id)
+  const kept = chosen.flatMap((i) => needOf(i).facts)
+  const others = new Set(stories.map((s) => baseOf(s.id)))
+  others.delete(id)
+  return {
+    sharing: chosen.filter(reads(own)),
+    lost: [...others].filter(reads(own.filter((f) => !kept.includes(f)))),
+  }
+}
+
+/** The second click of a double click can land on a button that the first one brought there. */
+const single = (act: () => void) => (event: Event) => {
+  if ((event as MouseEvent).detail < 2) act()
+}
+
 function deletion(p: Page, recap: Recap, id: string): HTMLElement {
   const title = titleOf(id)
-  const own = needOf(id).facts
-  const sharing = recap.ids.filter((i) => i !== id && needOf(i).facts.some((f) => own.includes(f)))
-  const isOther = (i: string) => baseOf(i) !== id
+  const { sharing, lost } = effectOf(recap, id)
+  const gone = [id, ...lost]
+  const isOther = (i: string) => !gone.includes(baseOf(i))
   const remove = () =>
     act(
       p,
-      () => p.api.deleteStory(id),
+      async () => {
+        // Each lost story can have facts of its own, which no story could show any more.
+        for (const i of [...lost, id]) await p.api.deleteStory(i)
+      },
       () => {
         // The next reply can fail, and the deleted days must be gone from the page all the same.
         const { ids, stories } = p.recap!
@@ -92,7 +124,7 @@ function deletion(p: Page, recap: Recap, id: string): HTMLElement {
         p.recap = { ...p.recap!, ...left }
         if (!isOther(p.selected)) p.selected = left.stories[0]?.id ?? left.ids[0] ?? ''
         p.confirm = null
-        p.note = `${title} is deleted.`
+        p.note = `${namesOf(gone)} ${lost.length ? 'are' : 'is'} deleted.`
         void p.load(p.wanted, p.note)
         document.getElementById('note')?.focus()
       },
@@ -100,14 +132,23 @@ function deletion(p: Page, recap: Recap, id: string): HTMLElement {
   return question(
     `Delete ${title}?`,
     el('p', {}, 'This deletes the story and all its days, also those of earlier setups.'),
-    sharing.length > 0 &&
-      el('p', {}, `The days that ${sharing.map(titleOf).join(' and ')} also uses stay stored.`),
+    sharing.length > 0 && el('p', {}, `The days that ${namesOf(sharing)} also uses stay stored.`),
+    lost.length > 0 &&
+      el(
+        'p',
+        {},
+        `This also deletes the days of ${namesOf(lost)}, because no selected story keeps them.`,
+      ),
     el('p', {}, 'This cannot be undone.'),
-    button(p.busy ? 'Deleting…' : `Delete ${title}`, () => void remove(), {
-      class: 'choice',
-      id: 'delete-now',
-      'aria-disabled': p.busy && 'true',
-    }),
+    button(
+      p.busy ? 'Deleting…' : `Delete ${title}`,
+      single(() => void remove()),
+      {
+        class: 'choice',
+        id: 'delete-now',
+        'aria-disabled': p.busy && 'true',
+      },
+    ),
     button('Keep it', () => ask(p, null, 'delete'), { class: 'choice', disabled: p.busy }),
   )
 }
@@ -131,12 +172,16 @@ function resetting(p: Page, sure: boolean): HTMLElement {
       'This deletes everything: all stored days, the stories and the confirmed devices. It cannot be undone.',
     ),
     checkbox(sure, agree, 'sure', 'I want to delete everything'),
-    button(p.busy ? 'Deleting…' : 'Delete everything', () => void reset(), {
-      class: 'choice',
-      id: 'reset-now',
-      disabled: !sure,
-      'aria-disabled': p.busy && 'true',
-    }),
+    button(
+      p.busy ? 'Deleting…' : 'Delete everything',
+      single(() => void reset()),
+      {
+        class: 'choice',
+        id: 'reset-now',
+        disabled: !sure,
+        'aria-disabled': p.busy && 'true',
+      },
+    ),
     button('Keep everything', () => ask(p, null, 'reset'), { class: 'choice', disabled: p.busy }),
   )
 }

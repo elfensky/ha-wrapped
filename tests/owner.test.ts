@@ -31,6 +31,8 @@ const focused = () => text(document.activeElement)
 const alertText = () => text(root.querySelector('[role=alert]'))
 const controls = () => root.querySelector('.controls')
 const question = () => root.querySelector('#confirm')
+const doubleClick = (name: string) =>
+  button(name).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
 
 describe('the status', () => {
   const shown = async (change: Partial<Status>) => {
@@ -91,6 +93,20 @@ describe('a pause', () => {
     expect(api.pause).toHaveBeenLastCalledWith(false)
     expect(has('Pause collection')).toBe(true)
     expect(api.recap).toHaveBeenCalledTimes(3)
+  })
+
+  it('shows the new state also when the next reply fails', async () => {
+    await open(usual)
+    for (const [name, words] of [
+      ['Pause collection', /StatePaused/],
+      ['Resume collection', /StateCollecting/],
+    ] as const) {
+      api.recap.mockRejectedValueOnce(new Error('No answer'))
+      await press(name)
+      expect(alertText()).toContain('No answer')
+      expect(text(controls())).toMatch(words)
+      expect(has(name)).toBe(false)
+    }
   })
 
   it('runs once, and shows a failure', async () => {
@@ -182,6 +198,57 @@ describe('the deletion of a story', () => {
     expect(api.deleteStory).toHaveBeenCalledWith('air:Office')
   })
 
+  const doorbell = dates('2026-12-14', '2026-12-19').map((date) => fact('doorbell', date, 0))
+  const flap = facts.map((f) => ({ ...f, metric: f.metric.replace('grid', 'flap') }))
+  it.each([
+    ['Grid electricity', 'Overnight grid share', facts.slice()],
+    ['Overnight grid share', 'Grid electricity', facts.slice()],
+    ['Pet flap', 'Overnight flap share', flap],
+    ['Overnight flap share', 'Pet flap', flap],
+    ['Doorbell', 'Quiet doorbell days', doorbell],
+    ['Quiet doorbell days', 'Doorbell', doorbell],
+  ])('of a removed %s also deletes and names %s', async (name, other, stored) => {
+    await open({
+      ids: ['air:Office'],
+      facts: [...stored, ...facts.filter((f) => f.metric === 'air:Office')],
+    })
+    click(name)
+    click(`Delete ${name}…`)
+    expect(text(question())).toMatch(new RegExp(`deletes the days of ${other}`))
+    await press(`Delete ${name}`)
+    expect(stories()).toEqual(['Office air'])
+    expect(text(root.querySelector('#note'))).toContain(other)
+    expect(new Set(home.facts.map((f) => f.metric))).toEqual(new Set(['air:Office']))
+  })
+
+  it('takes the other lost story off the page also when the next reply fails', async () => {
+    await open({ ids: ['air:Office'], facts })
+    click('Overnight grid share')
+    click('Delete Overnight grid share…')
+    api.recap.mockRejectedValueOnce(new Error('No answer'))
+    await press('Delete Overnight grid share')
+    expect(stories()).toEqual(['Office air'])
+  })
+
+  it('names no other story whose days a chosen story keeps', async () => {
+    await open({ ids: ['grid', 'air:Office'], facts })
+    click('Overnight grid share')
+    click('Delete Overnight grid share…')
+    expect(text(question())).not.toContain('deletes the days of')
+    expect(text(question())).toMatch(/Grid electricity.+stay/)
+    await press('Delete Overnight grid share')
+    expect(stories()).toEqual(['Grid electricity', 'Office air'])
+    expect(headline()).toBe('36 kWh from the grid.')
+  })
+
+  it('ignores the second click of a double click', async () => {
+    await open(usual)
+    click('Delete Grid electricity…')
+    doubleClick('Delete Grid electricity')
+    expect(api.deleteStory).not.toHaveBeenCalled()
+    expect(question()).not.toBeNull()
+  })
+
   it('that fails keeps the story and the question', async () => {
     await open(usual)
     click('Delete Grid electricity…')
@@ -245,6 +312,14 @@ describe('a reset', () => {
     await press('Delete everything')
     expect(api.reset).toHaveBeenCalledOnce()
     expect(setup).toHaveBeenCalledOnce()
+  })
+
+  it('ignores the second click of a double click', async () => {
+    await open(usual)
+    click('Reset everything…')
+    sure().click()
+    doubleClick('Delete everything')
+    expect(api.reset).not.toHaveBeenCalled()
   })
 
   it('that fails does not open the setup', async () => {
