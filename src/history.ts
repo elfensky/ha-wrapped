@@ -59,15 +59,6 @@ function convert(value: number, unit: string | null, table: Convert): number | n
 export const isEnergyUnit = (unit: string | null) => convert(0, unit, kilowattHours) !== null
 export const isPowerUnit = (unit: string | null) => convert(0, unit, watts) !== null
 
-/** Energy used between two meter readings, or null when they cannot prove it. */
-export const deltaKwh = (a: number, b: number, unit: string): number | null =>
-  b < a ? null : convert(b - a, unit, kilowattHours)
-
-/** Whether readings of a resolution can prove a story or feed a role kind. */
-export const supports = (metric: string, resolution: string): boolean =>
-  resolution === 'state' ||
-  (resolution === 'hourly_sum' && (metric === 'grid' || metric === 'gridNight'))
-
 const onOff = (raw: string) => (raw === 'on' || raw === 'off' ? raw : null)
 // Number('') is 0, and an empty state is no evidence.
 const numeric = (raw: string) => (raw.trim() ? Number(raw) : NaN)
