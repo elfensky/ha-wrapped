@@ -25,6 +25,9 @@ const HOUR = 3_600_000
 const kilowattHours: Convert = { Wh: (v) => v / 1000, kWh: (v) => v, MWh: (v) => v * 1000 }
 const watts: Convert = { W: (v) => v, kW: (v) => v * 1000 }
 
+/** Kinds whose states need a unit. The statistics of the grid come in kWh. */
+const withUnit = ['co2', 'plug']
+
 const words = (list: string) => new Set(list.trim().split(/\s+/))
 /**
  * Appliance states of home_connect, miele, smartthings, lg_thinq and electrolux. A pause or a hold
@@ -81,7 +84,9 @@ function cycle(raw: string, binary: boolean): Value {
 function doorbell(raw: string, previous?: string): Value {
   if (onOff(raw)) return raw === 'on' && previous === 'off' ? 'press' : 'available'
   if (!instant(raw)) return null
-  return raw !== previous && instant(previous) ? 'press' : 'available'
+  // An event is unknown only until its first press ever. After 'unavailable', the time can be old.
+  const isKnown = previous === 'unknown' || instant(previous)
+  return raw !== previous && isKnown ? 'press' : 'available'
 }
 
 type Rule = (raw: string, unit: string | null, previous?: string, binary?: boolean) => Value
@@ -154,7 +159,7 @@ export function observer(item: Item): (state: State) => Observation | null {
   let last: State | undefined
   return (state) => {
     if (last && last.value === state.value && last.changed.equals(state.changed)) return null
-    const value = normalise(role, state.value, state.unit ?? item.unit, last?.value, binary)
+    const value = normalise(role, state.value, state.unit, last?.value, binary)
     last = state
     return {
       at: state.changed.epochMilliseconds,
@@ -165,14 +170,19 @@ export function observer(item: Item): (state: State) => Observation | null {
   }
 }
 
-async function readStates(ha: Reader, items: Item[], w: Window): Promise<Observation[]> {
+async function readStates(
+  ha: Reader,
+  items: Item[],
+  w: Window,
+  attributes: boolean,
+): Promise<Observation[]> {
   if (!items.length) return []
   // shortcut: one URL holds about 150 entities, split the request when selections grow past that.
   // The default filter of this endpoint drops attribute-only updates and keeps every state change.
   const query = new URLSearchParams({
     filter_entity_id: items.map((i) => i.id).join(),
     end_time: iso(w.end),
-    no_attributes: '1',
+    ...(attributes ? {} : { no_attributes: '1' }),
   })
   const body = await ha.get(`/api/history/period/${iso(w.start)}?${query}`)
   if (!Array.isArray(body)) throw new Error('Home Assistant sent an unexpected history reply')
@@ -225,14 +235,19 @@ async function readEnergy(ha: Reader, items: Item[], w: Window): Promise<Observa
 
 /** Observations in time order. Each role starts with its state at `w.start`, or with a null. */
 export async function readHistory(ha: Reader, items: Item[], w: Window): Promise<Observation[]> {
-  const isGrid = (item: Item) => roleOf(item).kind === 'grid'
+  const {
+    grid = [],
+    measured = [],
+    plain = [],
+  } = Object.groupBy(items, (item) => {
+    const { kind } = roleOf(item)
+    return kind === 'grid' ? kind : withUnit.includes(kind) ? 'measured' : 'plain'
+  })
   const parts = await Promise.all([
-    readStates(
-      ha,
-      items.filter((i) => !isGrid(i)),
-      w,
-    ),
-    readEnergy(ha, items.filter(isGrid), w),
+    readStates(ha, plain, w, false),
+    // An old value can have another unit than the present one. Attributes make the reply larger.
+    readStates(ha, measured, w, true),
+    readEnergy(ha, grid, w),
   ])
   return parts.flat().sort((a, b) => a.at - b.at)
 }

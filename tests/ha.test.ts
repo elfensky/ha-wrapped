@@ -214,6 +214,7 @@ describe('inventory', () => {
     ['sensor.a', { ...energy, state_class: 'total', unit_of_measurement: 'GJ' }, 'other'],
     ['sensor.a', { device_class: 'power', unit_of_measurement: 'kW' }, 'power'],
     ['sensor.a', { device_class: 'enum', options: ['ready', 'run', 'pause'] }, 'cycle'],
+    ['sensor.a', { device_class: 'enum', options: ['Ready', 'Run', 5] }, 'cycle'],
     ['sensor.a', { device_class: 'enum', options: ['low', 'high'] }, 'other'],
     ['sensor.a', { device_class: 'enum', options: 'run' }, 'other'],
   ])('sees %s with %j as %s', async (id, attributes, kind) => {
