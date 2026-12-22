@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { configure } from './ai-task.ts'
 import { start } from './collector.ts'
 import { demoHome } from './demo.ts'
+import type { EnergyConfig } from './energy-types.ts'
+import { demoEnergy, energyReports } from './energy-service.ts'
 import { connect, WrongToken } from './ha.ts'
 import { isRecord } from './history.ts'
 import { Refusal, routesOf, type Home, type Route } from './routes.ts'
@@ -16,7 +18,7 @@ type Listener = {
   /** The folder with the files of the page. */
   assets: string
 }
-type HomeAssistant = { url: string; token: string; database: string }
+type HomeAssistant = { url: string; token: string; database: string; energy?: EnergyConfig }
 /** The origin of an authenticated proxy that admits only the owner, such as https://wrapped.example. */
 type Proxy = { publicOrigin?: string }
 
@@ -194,7 +196,7 @@ async function handle(service: Service, request: IncomingMessage, response: Serv
 }
 
 /** The home of the owner. `collect` starts the collector, and `close` ends all. */
-function realHome({ url, token, database }: HomeAssistant) {
+function realHome({ url, token, database, energy }: HomeAssistant) {
   const store = openStore(database)
   const stopping = new AbortController()
   const open = () => connect(url, token)
@@ -208,6 +210,7 @@ function realHome({ url, token, database }: HomeAssistant) {
   }
   const home: Home = {
     demo: false,
+    energy: energy && energyReports(energy, store, open),
     store,
     look: () =>
       look().catch((error: unknown) => {
@@ -236,7 +239,7 @@ export async function createServer(config: Config): Promise<Server> {
   if (config.mode !== 'demo') configure(config.url, config.token)
   const { home, collect, close } =
     config.mode === 'demo'
-      ? { home: demoHome(), collect: () => {}, close: () => {} }
+      ? { home: { ...demoHome(), energy: demoEnergy() }, collect: () => {}, close: () => {} }
       : realHome(config)
   const service = { config, assets, routes: routesOf(home) }
   const headers = new Headers(headersFor(config.mode))

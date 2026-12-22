@@ -10,7 +10,7 @@ Read these limits first:
 - It is for one owner. It has no login and no user accounts.
 - Every person who can open the page has full control. See [Access](#access).
 - A day without evidence stays blank. It never becomes a zero.
-- It was not tested on real hardware or with a real Home Assistant yet.
+- [Energy reports](docs/energy.md) compare rooms, devices, hours, solar panels and batteries. Try them in the demo.
 
 ## Try the demo
 

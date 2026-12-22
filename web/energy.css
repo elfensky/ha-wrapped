@@ -1,0 +1,220 @@
+body.reading {
+  max-width: 1548px;
+  padding-inline: clamp(8px, 2vw, 24px);
+}
+.reading header {
+  flex-wrap: wrap;
+  margin: 16px 0 10px;
+}
+.reading header b {
+  font-weight: 900;
+  font-size: 23px;
+}
+.pages {
+  padding: 4px;
+  gap: 4px;
+  background: var(--well);
+  border-radius: 28px;
+}
+.pages a {
+  text-align: center;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 15px;
+  padding: 10px clamp(14px, 2vw, 34px);
+  border-radius: 22px;
+  color: var(--ink);
+}
+.pages a[aria-current] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.pages a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.energy-wait {
+  padding: 2rem 5%;
+  font-weight: 650;
+}
+.timing {
+  font-variant-numeric: tabular-nums;
+}
+.timing-top,
+.day-shape,
+.timing-split,
+.timing details,
+.trend {
+  padding: clamp(18px, 3vw, 42px) 5%;
+}
+.timing-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-block: 16px;
+}
+.timing-top label {
+  max-width: 100%;
+  font-weight: 700;
+}
+.timing-top select {
+  width: auto;
+  max-width: 100%;
+  margin: 0 0 0 4px;
+  padding: 9px;
+}
+.timing-top span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.day-shape,
+.timing-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 5%;
+  align-items: center;
+}
+.day-shape {
+  background: var(--hero);
+}
+.day-shape h1 {
+  font-size: clamp(35px, 4.7vw, 68px);
+}
+.day-shape p,
+.timing section p {
+  font-size: clamp(15px, 1.35vw, 19px);
+  max-width: 65ch;
+}
+.day-shape svg {
+  display: block;
+  width: 100%;
+  text-anchor: middle;
+  fill: var(--ink);
+  font-weight: 700;
+}
+.timing h2 {
+  font-size: clamp(23px, 2.1vw, 34px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.timing-split {
+  align-items: start;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.timing-split label,
+.timing output {
+  display: block;
+  margin-top: 14px;
+  font-weight: 650;
+}
+.timing output,
+.timing .night-draw {
+  font-size: clamp(20px, 2vw, 28px);
+  font-weight: 850;
+  line-height: 1.2;
+}
+.timing small {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.timing input[type='range'] {
+  display: block;
+  width: 100%;
+  cursor: pointer;
+  margin: 8px 0;
+  padding: 0;
+}
+.timing details {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  color: var(--ink);
+  padding-block: 18px;
+}
+.timing summary {
+  color: var(--pop);
+}
+.timing table {
+  margin: 12px 0;
+  max-width: 700px;
+}
+.trend {
+  background: var(--mint);
+}
+.trend small {
+  color: inherit;
+}
+@media (min-width: 950px) {
+  .reading .story {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    column-gap: 5%;
+    align-items: center;
+    padding-block: 36px;
+  }
+  .reading .story .scene {
+    grid-area: 1/2/6/3;
+    margin: auto;
+    max-width: 590px;
+  }
+  .reading .story > button {
+    margin-top: 22px;
+    justify-self: start;
+  }
+  .reading .story h1 {
+    font-size: clamp(38px, 4.2vw, 66px);
+  }
+  .reading .story p {
+    font-size: 18px;
+  }
+  .reading .recap .periods {
+    max-width: 880px;
+    margin: auto;
+  }
+  .reading .recap .dates {
+    max-width: 910px;
+    margin: auto;
+  }
+  .reading .recap > .wrap {
+    padding-bottom: 22px;
+  }
+  .reading .recap .figure {
+    max-width: 650px;
+  }
+}
+@media (max-width: 740px) {
+  .day-shape,
+  .timing-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .day-shape svg {
+    max-width: 480px;
+    margin: auto;
+  }
+  .timing-top select {
+    display: block;
+    width: 100%;
+    margin: 4px 0 0;
+  }
+  .timing-top label {
+    width: 100%;
+  }
+}
+@media (max-width: 610px) {
+  .pages {
+    width: 100%;
+    gap: 2px;
+  }
+  .pages a {
+    flex: 1;
+    padding: 10px 3px;
+    font-size: 14px;
+  }
+  .reading header {
+    margin-top: 10px;
+    gap: 7px;
+  }
+}

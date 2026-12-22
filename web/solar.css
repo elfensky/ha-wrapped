@@ -1,0 +1,230 @@
+.solar {
+  container-type: inline-size;
+  background: var(--paper);
+  border-radius: 18px;
+  --inset: clamp(14px, 4%, 56px);
+}
+
+.solar .solar-cover {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  padding: clamp(20px, 3cqw, 40px) var(--inset);
+  border-radius: 18px 18px 0 0;
+  background: light-dark(#ffd072, #50341f);
+  font-size: clamp(15px, 1.5cqw, 19px);
+}
+
+.solar h1 {
+  margin: 8px 0 15px;
+  font-size: clamp(28px, 4.3cqw, 59px);
+}
+
+.solar h2 {
+  font-size: clamp(20px, 2cqw, 27px);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.solar .solar-cover svg {
+  display: block;
+  width: 100%;
+  max-width: 610px;
+  margin: auto;
+}
+
+.solar .solar-cover b,
+.solar .solar-coverage {
+  font-size: clamp(13px, 1.2cqw, 15px);
+}
+
+.solar form {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.3fr) 0.7fr 1fr 1.15fr auto;
+  align-items: end;
+  padding: 18px var(--inset) 21px;
+  gap: clamp(12px, 1.7cqw, 26px);
+  background: var(--well);
+}
+
+.solar label,
+.solar .solar-presets {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.solar input,
+.solar .solar-presets button {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 8px;
+  margin-top: 5px;
+  border-radius: 11px;
+  border: 1px solid var(--muted);
+  background: var(--paper);
+  font-size: 16px;
+}
+
+.solar input {
+  display: block;
+  font-weight: 400;
+}
+
+.solar .solar-presets > div {
+  display: flex;
+  gap: 6px;
+}
+
+.solar form button {
+  min-height: 44px;
+  text-align: center;
+}
+
+.solar .solar-presets [aria-pressed='true'] {
+  background: var(--pop);
+  border-color: var(--pop);
+  color: var(--page);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.solar .solar-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 4cqw, 70px);
+  padding: clamp(22px, 3cqw, 40px) var(--inset);
+  font-size: clamp(15px, 1.3cqw, 17px);
+}
+
+.solar table {
+  margin: 12px 0;
+  font-size: clamp(13px, 1.3cqw, 16px);
+}
+
+.solar :is(th, td) {
+  padding: 9px clamp(4px, 1cqw, 13px);
+}
+
+.solar thead th {
+  color: var(--muted);
+  font-size: 0.94em;
+}
+
+.solar thead th:not(:first-child) {
+  text-align: right;
+}
+
+.solar tbody th {
+  font-weight: 500;
+}
+
+.solar .chosen :is(th, td) {
+  background: var(--mint);
+  font-weight: 750;
+}
+
+.solar .solar-supply {
+  padding: clamp(16px, 2cqw, 30px);
+  border-radius: 18px;
+  background: var(--page);
+}
+
+.solar .solar-supply > svg {
+  display: block;
+  margin-top: 20px;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.solar dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.solar dt svg {
+  margin-right: 8px;
+  vertical-align: -1px;
+}
+
+.solar dd {
+  margin: 0 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: bold;
+}
+
+.solar .hint,
+.solar details {
+  font-size: clamp(13px, 1.15cqw, 15px);
+}
+
+.solar details {
+  margin: 0 var(--inset);
+  padding: 12px 0 20px;
+  border-top: 1px solid var(--line);
+}
+
+.solar summary {
+  padding: 10px 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.solar details p {
+  max-width: 78ch;
+}
+
+.solar a,
+.solar .solar-status button {
+  color: var(--pop);
+  text-decoration: underline;
+}
+
+.solar .solar-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 16px var(--inset);
+}
+
+@container (max-width: 840px) {
+  .solar form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .solar .solar-presets {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .solar .solar-presets > div {
+    flex: 1;
+  }
+  .solar .solar-results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 620px) {
+  .solar .solar-cover {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .solar .solar-cover svg {
+    max-width: 350px;
+  }
+  .solar form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .solar .solar-presets {
+    display: block;
+  }
+}

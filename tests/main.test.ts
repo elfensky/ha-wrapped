@@ -33,6 +33,7 @@ const store = () => {
 }
 /** Loads the page again, with the fake service in place of the real one. */
 async function start() {
+  document.body.prepend(document.createElement('header'))
   vi.resetModules()
   vi.doMock('../web/api.ts', () => ({ api }))
   await import('../web/main.ts')

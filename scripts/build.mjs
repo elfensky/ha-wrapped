@@ -1,5 +1,5 @@
 // Builds the service and its page into one folder that needs no package: dist, or the argument.
-import { copyFile, mkdir } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { argv } from 'node:process'
 import { build } from 'esbuild'
@@ -28,5 +28,7 @@ const inputs = results.flatMap(({ metafile }) => Object.keys(metafile.inputs))
 const foreign = inputs.filter((path) => !/^(src|web)\//.test(path))
 if (foreign.length) throw new Error(`Third-party code needs a notice: ${foreign.join(', ')}`)
 
-for (const name of ['index.html', 'style.css', 'recap.css'])
-  await copyFile(join('web', name), join(dist, name))
+for (const name of ['index.html', 'style.css']) await copyFile(join('web', name), join(dist, name))
+const sheets = ['recap', 'costs', 'solar', 'energy']
+const css = await Promise.all(sheets.map((sheet) => readFile(join('web', sheet + '.css'), 'utf8')))
+await writeFile(join(dist, 'recap.css'), css.join('\n'))
