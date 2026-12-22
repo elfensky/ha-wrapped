@@ -31,8 +31,11 @@ export const svg = <K extends keyof SVGElementTagNameMap>(
 ): SVGElementTagNameMap[K] =>
   fill(document.createElementNS('http://www.w3.org/2000/svg', tag), props, children)
 
-export const button = (label: string, click: () => void, props: Record<string, Value> = {}) =>
-  el('button', { type: 'button', click, ...props }, label)
+export const button = (
+  label: string,
+  click: (event: Event) => void,
+  props: Record<string, Value> = {},
+) => el('button', { type: 'button', click, ...props }, label)
 
 /**
  * Replaces the content. The control with the same id keeps the focus, or else the first heading
