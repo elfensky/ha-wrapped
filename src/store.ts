@@ -223,6 +223,8 @@ function openDatabase(path: string): Database {
       throw new Error(`The database has schema ${schema}, from a newer version than this one`)
     // Overwrites deleted rows, which SQLite otherwise leaves readable in the file.
     db.exec('PRAGMA secure_delete = ON')
+    // A large sort would need a temporary folder, and the container is read-only.
+    db.exec('PRAGMA temp_store = MEMORY')
     db.exec(`
       BEGIN IMMEDIATE;
       CREATE TABLE IF NOT EXISTS facts (
