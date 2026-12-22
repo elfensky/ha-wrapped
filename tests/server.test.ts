@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { connect as dial } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { connect } from '../src/ha.ts'
+import { connect, WrongToken } from '../src/ha.ts'
 import { createServer, type Config } from '../src/server.ts'
 import { openStore, type Store } from '../src/store.ts'
 import type { Recap, Setup } from '../web/api.ts'
@@ -367,6 +367,22 @@ describe('failures', () => {
       expect.stringMatching(/^GET \/api\/recap /) as string,
     ])
     expect(lines.join()).not.toMatch(/fixture-secret|private_room|disk|2026-12-14/)
+  })
+
+  it('tell a rejected token from an absent home, in the reply and in the log', async () => {
+    await boot('standalone')
+    const rejected = new WrongToken(`Rejected ${SECRET}`)
+    vi.mocked(connect).mockRejectedValueOnce(rejected)
+    const replies = [await get('/api/inventory'), await get('/api/inventory')]
+    expect(replies.map((r) => r.status)).toEqual([502, 502])
+    const [token, absent] = replies.map((r) => (r.json as { error: string }).error)
+    expect(token).toMatch(/rejected the access token/)
+    expect(absent).not.toMatch(/token/)
+    expect(warn.mock.calls).toEqual([
+      [`GET /api/inventory failed: ${token}`],
+      [`GET /api/inventory failed: ${absent}`],
+    ])
+    expect(token).not.toContain(SECRET)
   })
 
   it('of the store during a save are not shown', async () => {

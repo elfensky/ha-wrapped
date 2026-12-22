@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { configure } from './ai-task.ts'
 import { start } from './collector.ts'
 import { demoHome } from './demo.ts'
-import { connect } from './ha.ts'
+import { connect, WrongToken } from './ha.ts'
 import { isRecord } from './history.ts'
 import { Refusal, routesOf, type Home, type Route } from './routes.ts'
 import { openStore } from './store.ts'
@@ -210,10 +210,12 @@ function realHome({ url, token, database }: HomeAssistant) {
     demo: false,
     store,
     look: () =>
-      look().catch(() => {
+      look().catch((error: unknown) => {
         throw new Refusal(
           502,
-          'Home Assistant did not give its devices. Check its address, the token and the connection.',
+          error instanceof WrongToken
+            ? 'Home Assistant rejected the access token. Check the token, then restart this service.'
+            : 'Home Assistant did not give its devices. Check its address and the connection.',
         )
       }),
   }
