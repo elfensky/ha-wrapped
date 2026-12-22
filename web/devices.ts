@@ -135,7 +135,7 @@ export function devices(w: Wizard): Child[] {
   if (filter.area.startsWith('in ') && !areasOf(w).includes(filter.area.slice(3))) filter.area = ''
   const { list, count, repaint } = deviceList(w)
   return [
-    hero('Meet your home.', 'Choose which devices Wrapped can use.'),
+    hero('Meet your home.', 'Choose which devices Wrapped can use.', 'electricity'),
     el(
       'div',
       { class: 'body' },

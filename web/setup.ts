@@ -86,7 +86,7 @@ export function mountSetup(root: HTMLElement, api: Api, done?: () => void): void
   const finish = (ids: string[]) => {
     nav.replaceChildren()
     const title = ids.length ? 'Ready for a recap.' : 'Collection has stopped.'
-    stage.replaceChildren(hero(title, 'Your selection is saved.', 'mint'))
+    stage.replaceChildren(hero(title, 'Your selection is saved.', 'air', 'mint'))
     stage.querySelector('h1')!.focus()
     done?.()
   }
@@ -133,13 +133,13 @@ export function mountSetup(root: HTMLElement, api: Api, done?: () => void): void
       const retry = button('Try again', () => void load(), { class: 'choice', id: 'retry' })
       swap(
         stage,
-        hero('Meet your home.', 'The devices are not available.'),
+        hero('Meet your home.', 'The devices are not available.', 'electricity'),
         el('div', { class: 'body' }, alertBox(messageOf(error), retry)),
       )
     } finally {
       loading = false
     }
   }
-  stage.append(hero('Meet your home.', 'Reading the devices of Home Assistant…'))
+  stage.append(hero('Meet your home.', 'Reading the devices of Home Assistant…', 'electricity'))
   void load()
 }

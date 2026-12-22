@@ -29,7 +29,7 @@ describe('api', () => {
     ['api/selection', () => api.saveSelection([], ['grid']), { items: [], ids: ['grid'] }],
     ['api/pause', () => api.pause(false), { paused: false }],
     ['api/delete', () => api.deleteStory('grid'), { id: 'grid' }],
-    ['api/reset', () => api.reset(), {}],
+    ['api/reset', () => api.reset(), { confirm: 'reset' }],
   ])('posts JSON to the relative address %s', async (path, call, body) => {
     const fetch = answering('null')
     await call()
@@ -96,9 +96,9 @@ describe('samples', () => {
 })
 
 describe('page', () => {
-  it('bundles the wizard for a browser, without a Node module or Temporal', async () => {
+  it('bundles for a browser, without a Node module or Temporal', async () => {
     const { outputFiles, errors } = await build({
-      entryPoints: ['web/setup.ts'],
+      entryPoints: ['web/main.ts'],
       bundle: true,
       format: 'esm',
       platform: 'browser',
@@ -106,16 +106,19 @@ describe('page', () => {
       logLevel: 'silent',
     })
     expect(errors).toEqual([])
-    expect(outputFiles[0]!.text).not.toMatch(/Temporal|innerHTML|outerHTML|insertAdjacentHTML/)
+    expect(outputFiles[0]!.text).not.toMatch(
+      /node:|Temporal|innerHTML|outerHTML|insertAdjacentHTML/,
+    )
   })
 
   it('allows a strict content security policy', async () => {
-    const [html, css] = await Promise.all(
-      ['web/index.html', 'web/style.css'].map((path) => readFile(path, 'utf8')),
+    const [html, ...css] = await Promise.all(
+      ['web/index.html', 'web/style.css', 'web/recap.css'].map((path) => readFile(path, 'utf8')),
     )
     expect(html).not.toMatch(/<style|\sstyle=|\son\w+=|<script(?![^>]*\ssrc=)/i)
-    expect(html! + css).not.toMatch(/https?:|\/\/|@import|url\(/)
+    expect(html! + css.join()).not.toMatch(/https?:|\/\/|@import|url\(/)
     expect(html).toContain('src="main.js"')
     expect(html).toContain('href="style.css"')
+    expect(html).toContain('href="recap.css"')
   })
 })

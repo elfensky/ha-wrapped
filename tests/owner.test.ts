@@ -1,0 +1,275 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
+import type { Status } from '../src/store.ts'
+import {
+  activeStory,
+  api,
+  button,
+  click,
+  dates,
+  fact,
+  has,
+  headline,
+  home,
+  open,
+  page,
+  press,
+  root,
+  settle,
+  stories,
+  text,
+} from './fake-recap.ts'
+
+const night = { denominator: 6, validSeconds: 18_000, expectedSeconds: 18_000 }
+const facts = dates('2026-12-14', '2026-12-19').flatMap((date) => [
+  fact('grid', date, 6),
+  fact('gridNight', date, 1, night),
+  fact('air:Office', date, 60, { denominator: 80 }),
+])
+const usual = { ids: ['grid', 'gridNight', 'air:Office'], facts }
+const focused = () => text(document.activeElement)
+const alertText = () => text(root.querySelector('[role=alert]'))
+const controls = () => root.querySelector('.controls')
+const question = () => root.querySelector('#confirm')
+
+describe('the status', () => {
+  const shown = async (change: Partial<Status>) => {
+    Object.assign(home.status, change)
+    await open(usual)
+    return text(controls())
+  }
+
+  it.each<[Status['state'], RegExp]>([
+    ['collecting', /Collecting/],
+    ['paused', /Paused/],
+    ['offline', /Offline.+does not answer/],
+    ['idle', /Collects nothing/],
+  ])('says %s in words', async (state, words) => {
+    expect(await shown({ state })).toMatch(words)
+  })
+
+  it('has the last check, the last import and the earliest date', async () => {
+    const words = await shown({})
+    expect(words).toContain('20 Dec 2026, 11:00')
+    expect(words).toContain('20 Dec 2026, 03:15')
+    expect(words).toContain('1 Mar 2024')
+    expect(words).not.toContain('could not be imported')
+  })
+
+  it('says what never happened', async () => {
+    const words = await shown({ lastCheck: null, lastImport: null, earliest: null })
+    expect(words.match(/None yet/g)).toHaveLength(3)
+  })
+
+  it('names failed dates', async () => {
+    expect(await shown({ failedDates: ['2026-12-03', '2026-12-04'] })).toMatch(
+      /2 days could not be imported.*3 Dec 2026, 4 Dec 2026/,
+    )
+  })
+
+  it('leads to the setup for devices under review', async () => {
+    const setup = vi.fn()
+    home.status.review = ['sensor.fictional']
+    await open(usual, setup)
+    expect(text(controls())).toMatch(/1 device needs a new choice: sensor\.fictional/)
+    click('Choose in the setup')
+    expect(setup).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a pause', () => {
+  it('stops and resumes, and tells what stays blank', async () => {
+    await open(usual)
+    expect(page()).toMatch(/A day with a pause stays blank for good.+live/)
+    button('Pause collection').focus()
+    await press('Pause collection')
+    expect(api.pause).toHaveBeenLastCalledWith(true)
+    expect(text(controls())).toMatch(/Paused/)
+    expect(focused()).toBe('Resume collection')
+    expect(text(root.querySelector('[role=status]'))).toBe('Collection is paused.')
+    await press('Resume collection')
+    expect(api.pause).toHaveBeenLastCalledWith(false)
+    expect(has('Pause collection')).toBe(true)
+    expect(api.recap).toHaveBeenCalledTimes(3)
+  })
+
+  it('runs once, and shows a failure', async () => {
+    await open(usual)
+    const answer = Promise.withResolvers<void>()
+    api.pause.mockReturnValueOnce(answer.promise)
+    click('Pause collection')
+    click('Pause collection')
+    expect(api.pause).toHaveBeenCalledOnce()
+    answer.reject(new Error('No answer'))
+    await settle()
+    expect(alertText()).toContain('No answer')
+    expect(has('Pause collection')).toBe(true)
+  })
+
+  it('has no use while nothing is collected', async () => {
+    home.status.state = 'idle'
+    await open(usual)
+    expect(page()).not.toContain('Pause collection')
+  })
+
+  it('keeps the period to which the owner went meanwhile', async () => {
+    await open(usual)
+    const answer = Promise.withResolvers<void>()
+    api.pause.mockReturnValueOnce(answer.promise)
+    click('Pause collection')
+    await press('Month')
+    answer.resolve()
+    await settle()
+    expect(page()).toContain('1–19 Dec 2026')
+  })
+})
+
+describe('the deletion of a story', () => {
+  it('needs a second step that names the story and the consequences', async () => {
+    await open(usual)
+    click('Office air')
+    click('Delete Office air…')
+    expect(api.deleteStory).not.toHaveBeenCalled()
+    expect(text(question())).toContain('Delete Office air?')
+    expect(text(question())).toMatch(/all its days.+earlier setups/)
+    expect(text(question())).toContain('cannot be undone')
+    expect(document.activeElement).toBe(question())
+    click('Keep it')
+    expect(question()).toBeNull()
+    expect(focused()).toBe('Delete Office air…')
+  })
+
+  it('removes the story, and lets the setup start it again', async () => {
+    const setup = vi.fn()
+    await open(usual, setup)
+    click('Office air')
+    click('Delete Office air…')
+    await press('Delete Office air')
+    expect(api.deleteStory).toHaveBeenCalledExactlyOnceWith('air:Office')
+    expect(stories()).toEqual(['Grid electricity', 'Overnight grid share'])
+    expect(activeStory()).toBe('Grid electricity')
+    expect(focused()).toContain('Office air is deleted.')
+    click('Set it up again')
+    expect(setup).toHaveBeenCalledOnce()
+  })
+
+  it('does not show the story again when the next reply fails', async () => {
+    await open(usual)
+    click('Office air')
+    click('Delete Office air…')
+    api.recap.mockRejectedValueOnce(new Error('No answer'))
+    await press('Delete Office air')
+    expect(alertText()).toContain('No answer')
+    expect(stories()).toEqual(['Grid electricity', 'Overnight grid share'])
+  })
+
+  it('names the stories that keep the shared days', async () => {
+    await open(usual)
+    click('Delete Grid electricity…')
+    expect(text(question())).toMatch(/Overnight grid share.+stay/)
+    click('Office air')
+    click('Delete Office air…')
+    expect(text(question())).not.toContain('stay')
+  })
+
+  it('of an earlier setup deletes the whole story, and says its plain name', async () => {
+    const [old, later] = [facts.slice(0, 3), facts.slice(3)]
+    const next = later.map((f) => ({ ...f, mappingVersion: 2 }))
+    await open({ ids: ['air:Office'], facts: [...old, ...next] })
+    click('Office air (earlier setup, version 1)')
+    click('Delete Office air…')
+    await press('Delete Office air')
+    expect(api.deleteStory).toHaveBeenCalledWith('air:Office')
+  })
+
+  it('that fails keeps the story and the question', async () => {
+    await open(usual)
+    click('Delete Grid electricity…')
+    api.deleteStory.mockRejectedValueOnce(new Error('No answer'))
+    await press('Delete Grid electricity')
+    expect(alertText()).toContain('No answer')
+    expect(stories()).toHaveLength(3)
+    expect(question()).not.toBeNull()
+  })
+
+  it('is no longer asked after the owner chose another story or period', async () => {
+    await open(usual)
+    click('Delete Grid electricity…')
+    click('Office air')
+    expect(question()).toBeNull()
+    click('Delete Office air…')
+    await press('Month')
+    expect(question()).toBeNull()
+  })
+
+  it('keeps a story that the owner chose meanwhile', async () => {
+    await open(usual)
+    click('Delete Grid electricity…')
+    const answer = Promise.withResolvers<void>()
+    api.deleteStory.mockReturnValueOnce(answer.promise)
+    click('Delete Grid electricity')
+    click('Office air')
+    answer.resolve()
+    await settle()
+    expect(activeStory()).toBe('Office air')
+  })
+
+  it('is no longer asked after the way to the previous period', async () => {
+    await open({ ...usual, today: '2026-12-21' })
+    click('Reset everything…')
+    await press('See the previous week')
+    expect(question()).toBeNull()
+  })
+
+  it('leaves an empty page after the last story', async () => {
+    await open({ ids: ['grid'], facts })
+    click('Delete Grid electricity…')
+    await press('Delete Grid electricity')
+    expect(headline()).toBe('No story is selected.')
+    expect(page()).toContain('Grid electricity is deleted.')
+  })
+})
+
+describe('a reset', () => {
+  const sure = () => root.querySelector<HTMLInputElement>('#sure')!
+
+  it('needs a checkbox, deletes everything and opens the setup', async () => {
+    const setup = vi.fn()
+    await open(usual, setup)
+    click('Reset everything…')
+    expect(text(question())).toMatch(/everything.+cannot be undone/i)
+    expect(button('Delete everything').disabled).toBe(true)
+    sure().focus()
+    sure().click()
+    expect(document.activeElement).toBe(sure())
+    await press('Delete everything')
+    expect(api.reset).toHaveBeenCalledOnce()
+    expect(setup).toHaveBeenCalledOnce()
+  })
+
+  it('that fails does not open the setup', async () => {
+    const setup = vi.fn()
+    await open(usual, setup)
+    click('Reset everything…')
+    sure().click()
+    api.reset.mockRejectedValueOnce(new Error('No answer'))
+    await press('Delete everything')
+    expect(setup).not.toHaveBeenCalled()
+    expect(alertText()).toContain('No answer')
+  })
+})
+
+describe('demo mode', () => {
+  it('is marked, and has no owner controls', async () => {
+    await open({ ...usual, demo: true }, () => {})
+    expect(page()).toContain('Fictional demo')
+    expect(controls()).toBeNull()
+    expect(page()).not.toMatch(/Pause|Delete|Reset|setup/)
+    expect(root.querySelector('#theme')).not.toBeNull()
+  })
+
+  it('is not named outside of it', async () => {
+    await open(usual)
+    expect(page()).not.toContain('Fictional')
+  })
+})

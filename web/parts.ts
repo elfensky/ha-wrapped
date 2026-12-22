@@ -1,10 +1,16 @@
 import { needs, split, type Match } from '../src/catalogue.ts'
 import { button, el, type Child } from './dom.ts'
 import { titleOf } from './samples.ts'
+import { scene, type Scene } from './scenes.ts'
 import { sourcesOf, type Wizard } from './wizard.ts'
 
-export const hero = (title: string, text: string, color = '') =>
-  el('div', { class: `hero ${color}` }, el('h1', { tabindex: -1 }, title), el('p', {}, text))
+export const hero = (title: string, text: string, drawing: Scene, color = '') =>
+  el(
+    'div',
+    { class: `hero ${color}` },
+    el('div', {}, el('h1', { tabindex: -1 }, title), el('p', {}, text)),
+    scene(drawing),
+  )
 
 export const box = (title: string, ...children: Child[]) =>
   el('div', { class: 'box' }, el('b', {}, title), ...children)

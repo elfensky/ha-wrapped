@@ -186,6 +186,14 @@ describe('devices with one role', () => {
 })
 
 describe('the preview', () => {
+  it('has the scene of the example', async () => {
+    await mount([savedMeter, savedBell], { ids: ['grid', 'doorbell:Front bell'] })
+    toPreview()
+    expect(document.querySelector('.hero.electricity > .scene')).not.toBeNull()
+    click('Front bell')
+    expect(document.querySelector('.hero.doorbell > .scene')).not.toBeNull()
+  })
+
   const open = { ...air, area: null, selected: true }
 
   it('does not lead back to Review while a save runs', async () => {

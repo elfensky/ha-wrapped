@@ -31,7 +31,13 @@ export type Recap = {
   previous: string | null
   next: string | null
   status: Status
+  /** A fictional home, without owner controls. */
+  demo: boolean
   ids: string[]
+  /**
+   * The stories of `ids`, and of a removed story while days are stored that only it reads. Never
+   * another one that the same facts could tell.
+   */
   stories: Summary[]
 }
 
@@ -43,6 +49,7 @@ export type Api = {
   /** Sends exactly this request, so call it only after the approval of the owner. */
   suggest: (approved: RequestPreview) => Promise<Match[]>
   saveSelection: (items: Item[], ids: string[]) => Promise<void>
+  /** An empty anchor is today in the zone of Home Assistant. */
   recap: (period: Period, anchor: string) => Promise<Recap>
   pause: (paused: boolean) => Promise<void>
   deleteStory: (id: string) => Promise<void>
@@ -79,5 +86,5 @@ export const api: Api = {
   recap: (period, anchor) => call(`api/recap?${new URLSearchParams({ period, anchor })}`),
   pause: (paused) => call('api/pause', { paused }),
   deleteStory: (id) => call('api/delete', { id }),
-  reset: () => call('api/reset', {}),
+  reset: () => call('api/reset', { confirm: 'reset' }),
 }
