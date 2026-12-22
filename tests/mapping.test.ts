@@ -150,6 +150,17 @@ describe('mapping changes', () => {
     expect(factsOn(db, '2026-12-13')).not.toHaveProperty('presence:office')
   })
 
+  it('asks for a review of a lost entity that has no supported kind', async () => {
+    const { house, db, run } = await collecting(
+      '2026-12-14T08:00',
+      [{ ...desk, kind: 'other' }],
+      ['presence:office'],
+    )
+    house.inventory = [bell]
+    await run()
+    expect(db.status().review).toEqual([desk.id])
+  })
+
   it('matches by entity id when the registry is denied', async () => {
     const { house, db, run } = await office()
     house.mode = 'manual'

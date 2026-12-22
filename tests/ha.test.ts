@@ -25,6 +25,7 @@ const registries = {
   'config/entity_registry/list': () => [
     { id: 'reg-1', entity_id: 'sensor.office_co2', area_id: null, device_id: 'device-1' },
     { id: 'reg-2', entity_id: 'binary_sensor.office', area_id: null, device_id: 'device-2' },
+    { id: 'reg-3', entity_id: 'light.office', area_id: 'office', device_id: null },
     null,
   ],
 }
@@ -136,7 +137,7 @@ describe('inventory', () => {
     { entity_id: 'sensor.malformed' },
   ]
 
-  it('joins areas, devices and entities, and leaves out unsupported kinds', async () => {
+  it('joins areas, devices and entities, and keeps unsupported kinds', async () => {
     const home = new FakeHome()
     home.states = states
     Object.assign(home.replies, registries)
@@ -157,6 +158,14 @@ describe('inventory', () => {
           area: 'Office',
           label: 'binary_sensor.office',
           kind: 'presence',
+          unit: null,
+        },
+        {
+          id: 'light.office',
+          registryId: 'reg-3',
+          area: 'Office',
+          label: 'light.office',
+          kind: 'other',
           unit: null,
         },
       ],

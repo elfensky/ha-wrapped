@@ -221,7 +221,6 @@ async function readInventory(ha: Connection): Promise<Inventory> {
     const { id, unit } = state
     const attributes = isRecord(row.attributes) ? row.attributes : {}
     const kind = kindOf(id, unit, attributes)
-    if (find && kind === 'other') return []
     const { registryId, area } = find?.(id) ?? { registryId: null, area: null }
     return [{ id, registryId, area, label: text(attributes.friendly_name) ?? id, kind, unit }]
   })
