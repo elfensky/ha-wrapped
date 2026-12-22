@@ -1,16 +1,16 @@
-import { assignRoles, fittingKinds, isConfirmed, scopeFrom, split } from '../src/catalogue.ts'
+import { fittingKinds, isConfirmed, scopeFrom, split } from '../src/catalogue.ts'
 import type { Item } from '../src/ha.ts'
 import { detailsOf } from './devices.ts'
 import { button, el, type Child } from './dom.ts'
 import { footer, hero, missingStories, storyRow } from './parts.ts'
 import {
+  answersOf,
   chosenIds,
   edited,
   matchesOf,
   measureOf,
   missingItems,
   roleFor,
-  selectedItems,
   type Wizard,
 } from './wizard.ts'
 
@@ -184,31 +184,23 @@ function skippedRow(w: Wizard, item: Item): HTMLElement {
   )
 }
 
-/** Selected devices with one role. A story can read only one of them. */
-function rivals(w: Wizard, assigned: Item[]): HTMLElement[] {
-  const items = selectedItems(w)
-  const groups = Map.groupBy(items, (_, i) => assigned[i]!.role ?? '')
-  return [...groups].flatMap(([role, group]) =>
-    role && group.length > 1
-      ? [
-          el(
-            'div',
-            { class: 'box' },
-            el('b', {}, 'Choose one device'),
-            el('p', {}, `These devices have the same role. ${describe({ ...group[0]!, role })}`),
-            ...group.map((item) =>
-              el(
-                'div',
-                { class: 'tile' },
-                button(`Use ${item.label}`, () => skip(w, ...group.filter((i) => i !== item)), {
-                  class: 'choice',
-                }),
-                el('small', {}, detailsOf(item)),
-              ),
-            ),
-          ),
-        ]
-      : [],
+/** Devices with one role. A story can read only one of them. */
+function choice(w: Wizard, group: Item[], assigned: Item): HTMLElement {
+  return el(
+    'div',
+    { class: 'box' },
+    el('b', {}, 'Choose one device'),
+    el('p', {}, `These devices have the same role. ${describe(assigned)}`),
+    ...group.map((item) =>
+      el(
+        'div',
+        { class: 'tile' },
+        button(`Use ${item.label}`, () => skip(w, ...group.filter((i) => i !== item)), {
+          class: 'choice',
+        }),
+        el('small', {}, detailsOf(item)),
+      ),
+    ),
   )
 }
 
@@ -243,13 +235,12 @@ function confirmedRow(w: Wizard, item: Item, assigned: Item, isMissing: boolean)
 }
 
 export function review(w: Wizard): Child[] {
-  const items = selectedItems(w)
-  const assigned = assignRoles(items)
+  const { roles, rivals } = answersOf(w)
   const missing = missingItems(w)
-  const isOpen = (item: Item, i: number) => w.open.has(item) || !isConfirmed(assigned[i]!)
-  const open = items.filter(isOpen)
-  const confirmed = items.flatMap((item, i) =>
-    isOpen(item, i) ? [] : [confirmedRow(w, item, assigned[i]!, missing.has(item))],
+  const isOpen = (item: Item) => w.open.has(item) || !isConfirmed(roles.get(item)!)
+  const open = [...roles.keys()].filter(isOpen)
+  const confirmed = [...roles].flatMap(([item, assigned]) =>
+    isOpen(item) ? [] : [confirmedRow(w, item, assigned, missing.has(item))],
   )
   const skipped = w.items.filter((i) => w.skipped.has(i))
   const matches = matchesOf(w)
@@ -257,7 +248,7 @@ export function review(w: Wizard): Child[] {
   const ready = found.filter((m) => m.status === 'ready').length
   const rooms = [
     ...w.items.map((i) => i.area),
-    ...assigned
+    ...[...roles.values()]
       .filter((i) => inRoom(split(i.role ?? '')[0]))
       .map((i) => split(i.role!)[1].slice(1)),
   ]
@@ -270,7 +261,7 @@ export function review(w: Wizard): Child[] {
     el(
       'div',
       { class: 'body' },
-      ...rivals(w, assigned),
+      ...rivals.map((group) => choice(w, group, roles.get(group[0]!)!)),
       ...open.map((item) => question(w, item)),
       ...skipped.map((item) => skippedRow(w, item)),
       el(

@@ -53,20 +53,21 @@ const navigation = (w: Wizard) =>
     }),
   )
 
-async function save(w: Wizard, finish: () => void) {
+async function save(w: Wizard, finish: (ids: string[]) => void) {
   if (w.saving) return
   w.saving = true
   w.problem = ''
   w.refresh()
+  const ids = chosenIds(w)
   try {
-    await w.api.saveSelection(selectedItems(w), chosenIds(w))
+    await w.api.saveSelection(selectedItems(w), ids)
   } catch (error) {
     w.saving = false
     w.problem = messageOf(error)
     w.refresh()
     return
   }
-  finish()
+  finish(ids)
 }
 
 /** Shows the setup wizard in `root`. Calls `done` after a successful save. */
@@ -79,9 +80,10 @@ export function mountSetup(root: HTMLElement, api: Api, done?: () => void): void
   }
   root.replaceChildren(el('article', {}, nav, stage, status))
 
-  const finish = () => {
+  const finish = (ids: string[]) => {
     nav.replaceChildren()
-    stage.replaceChildren(hero('Ready for a recap.', 'Your selection is saved.', 'mint'))
+    const title = ids.length ? 'Ready for a recap.' : 'Collection has stopped.'
+    stage.replaceChildren(hero(title, 'Your selection is saved.', 'mint'))
     stage.querySelector('h1')!.focus()
     done?.()
   }
