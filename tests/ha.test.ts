@@ -196,6 +196,7 @@ describe('inventory', () => {
     expect(await result).toMatch(/lost/)
   })
 
+  const energy = { device_class: 'energy', unit_of_measurement: 'MWh' }
   it.each([
     ['binary_sensor.a', { device_class: 'presence' }, 'presence'],
     ['binary_sensor.a', { device_class: 'motion' }, 'motion'],
@@ -205,8 +206,11 @@ describe('inventory', () => {
     ['binary_sensor.front_doorbell', {}, 'doorbell'],
     ['event.front', { device_class: 'doorbell' }, 'doorbell'],
     ['event.front', { device_class: 'button' }, 'other'],
-    ['sensor.a', { device_class: 'energy', unit_of_measurement: 'MWh' }, 'energy'],
-    ['sensor.a', { device_class: 'energy', unit_of_measurement: 'GJ' }, 'other'],
+    ['sensor.a', { ...energy, state_class: 'total' }, 'energy'],
+    ['sensor.a', { ...energy, state_class: 'total_increasing' }, 'energy'],
+    ['sensor.a', { ...energy, state_class: 'measurement' }, 'other'],
+    ['sensor.a', energy, 'other'],
+    ['sensor.a', { ...energy, state_class: 'total', unit_of_measurement: 'GJ' }, 'other'],
     ['sensor.a', { device_class: 'power', unit_of_measurement: 'kW' }, 'power'],
     ['sensor.a', { device_class: 'enum', options: ['ready', 'run', 'pause'] }, 'cycle'],
     ['sensor.a', { device_class: 'enum', options: ['low', 'high'] }, 'other'],

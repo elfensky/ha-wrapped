@@ -20,7 +20,7 @@ type Need = {
   missing: string
 }
 
-const GRID = 'Needs an energy meter in kWh that measures the grid import.'
+const GRID = 'Needs an energy meter in kWh for the grid import, with long-term statistics.'
 const BELL = 'Needs a doorbell that reports each press.'
 const FLAP = 'Needs a contact sensor on a pet flap.'
 
