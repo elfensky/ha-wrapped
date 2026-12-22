@@ -470,6 +470,21 @@ describe('connection', () => {
     expect([house.opens, db.status().state]).toEqual([1, 'collecting'])
   })
 
+  it('dates by the new time zone of the home, soon after the wizard stored it', async () => {
+    const { clock, house, db, run } = await office()
+    house.past(desk, { '2026-12-14T07:00': 'on' })
+    await run()
+    await clock.to('2026-12-14T09:00')
+    house.zone = 'Asia/Tokyo'
+    db.setZone(house.zone)
+    // In Tokyo, it is 01:00 of the next day.
+    await clock.to('2026-12-14T17:00')
+    expect(factsOn(db, tomorrow)['presence:office']?.validSeconds).toBe(hours(1))
+    expect(factsOn(db, today)['presence:office']?.validSeconds).toBe(hours(8) - 30)
+    expect([house.opens, db.zone(), db.status().state]).toEqual([2, 'Asia/Tokyo', 'collecting'])
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
   it('stops for good: no timer, no watcher, no later write', async () => {
     const { clock, house, db, run } = await office()
     house.past(desk, { '2026-12-14T07:00': 'on' })
