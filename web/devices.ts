@@ -9,7 +9,7 @@ const states: Record<Status['state'], string> = {
   connecting: 'Connecting to Home Assistant…',
   collecting: 'Connected · Collects data',
   paused: 'Collection is paused',
-  offline: 'Home Assistant does not answer now',
+  offline: 'Offline · The log of the service gives the reason',
 }
 
 const kinds: Record<Kind, string> = {
@@ -103,7 +103,7 @@ function deviceList(w: Wizard) {
   const count = el('span', { class: 'tag' })
   const missing = missingItems(w)
   const paintCount = () => {
-    count.textContent = `${selectedItems(w).length} of ${w.items.length} selected`
+    count.textContent = `${selectedItems(w).length} selected`
   }
   const paint = () => {
     const rows = w.items.flatMap((item, i) => {

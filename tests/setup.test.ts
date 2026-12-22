@@ -87,9 +87,9 @@ describe('devices', () => {
     await mount([savedMeter, bell])
     expect(field('Main meter').checked).toBe(true)
     expect(field('Front bell').checked).toBe(false)
-    expect(page()).toContain('1 of 2 selected')
+    expect(page()).toContain('1 selected')
     field('Front bell').click()
-    expect(page()).toContain('2 of 2 selected')
+    expect(page()).toContain('2 selected')
   })
 
   it('hides entities of kind other until the owner asks, but never a selected one', async () => {
