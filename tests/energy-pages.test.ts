@@ -26,6 +26,7 @@ it('opens a linked energy report and ignores a late reply after navigation', asy
     expect(document.querySelector('a[href="#solar"]')).not.toBeNull()
     location.hash = 'timing'
     await vi.waitFor(() => expect(document.querySelector('.timing')).not.toBeNull())
+    expect(document.activeElement).toBe(document.querySelector('a[href="#timing"]'))
     slow.resolve(Response.json(report))
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(document.querySelector('.costs')).toBeNull()

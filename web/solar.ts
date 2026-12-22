@@ -115,6 +115,9 @@ function cover(report: SolarReport, { both, batterySaving }: Results) {
         `Based on ${measured.toLocaleString('en-GB')} of ${expected.toLocaleString('en-GB')} hours. `,
         measured < expected && 'Only measured hours count.',
       ),
+      report.link &&
+        /^https:\/\//i.test(report.link) &&
+        el('a', { href: report.link, rel: 'noreferrer', target: '_blank' }, report.source),
     ),
     garden(report),
   )
@@ -301,7 +304,7 @@ function supply(report: SolarReport, { load, both }: Results) {
   )
 }
 
-function assumptions({ assumptions, source, link, battery }: SolarReport) {
+function assumptions({ assumptions, source, battery }: SolarReport) {
   const { rate, exportRate, efficiency, power } = assumptions
   const clock = (hour: number) => `${String(hour).padStart(2, '0')}:00`
   const slots = (rate.second ? [rate, rate.second] : [rate])
@@ -320,9 +323,7 @@ function assumptions({ assumptions, source, link, battery }: SolarReport) {
       'p',
       {},
       'Solar output uses typical values for each month and local hour from ',
-      link && /^https?:\/\//i.test(link)
-        ? el('a', { href: link, rel: 'noreferrer', target: '_blank' }, source)
-        : source,
+      source,
       '. Actual weather, shade and changes within the hour can reduce savings.',
     ),
     el(

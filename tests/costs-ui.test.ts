@@ -44,7 +44,8 @@ it('keeps grid imports separate and counts each device once at current rates', (
   expect(root.querySelector('h1')?.textContent).toContain('€600.00')
   expect(root.textContent).toContain('2,400 kWh')
   expect(root.textContent).toContain('Grid import')
-  expect(root.textContent).toContain('€960.00')
+  expect(root.querySelector('.cost-cover')!.textContent).toContain('€960.00')
+  expect(root.querySelector('.cost-cover')!.textContent).toContain('62.5%')
   expect(root.textContent).toContain('€0.1725')
   expect(root.textContent).toContain('06:00–11:00 and 17:00–22:00 on weekdays')
   expect(root.textContent).toContain('1 Jan 2025')
@@ -87,6 +88,7 @@ it('distinguishes partial, absent and measured-zero months in the chart and its 
   study.months[0] = reading(50, 744, 100)
   study.months[1] = reading(null, 672)
   study.months[2] = reading(0, 744)
+  study.months[3] = reading(32, 720)
   study.total = reading(230, 8760, 7444)
   data.rooms = [study]
   mountCosts(root, data)
@@ -103,6 +105,8 @@ it('distinguishes partial, absent and measured-zero months in the chart and its 
   expect(rows[1]?.textContent).toContain('No data')
   expect(rows[1]?.textContent).not.toContain('€0.00')
   expect(rows[2]?.textContent).toContain('€0.00')
+  expect(detail().textContent).toContain('Highest complete month was Apr 2025 at €32.00')
+  expect(detail().textContent).toContain('10 of 12 complete months')
   expect(detail().textContent).not.toMatch(/Highest month|per day/)
 })
 

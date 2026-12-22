@@ -11,8 +11,8 @@ function example() {
   store.setZone(zone)
   saveSelection(store, [{ ...meter, selected: true, kind: 'energy' }], ['grid'])
   const close = vi.fn()
-  const energyChanges = vi.fn(async () => ({}))
-  const open = vi.fn(async () => ({ info: { zone }, energyChanges, close }) as unknown as Source)
+  const energySums = vi.fn(async () => ({}))
+  const open = vi.fn(async () => ({ info: { zone }, energySums, close }) as unknown as Source)
   const reports = energyReports(
     {
       meters: [],
@@ -22,17 +22,17 @@ function example() {
     store,
     open,
   )
-  return { reports, open, store, energyChanges, close }
+  return { reports, open, store, energySums, close }
 }
 
 describe('Energy reports', () => {
   it('combines concurrent reads, closes the source and forgets the cache on owner changes', async () => {
-    const { reports, open, store, energyChanges, close } = example()
+    const { reports, open, store, energySums, close } = example()
     try {
       const [a, b] = await Promise.all([reports.costs(), reports.costs()])
       expect(a.months).toHaveLength(12)
       expect(b.grid.total.kwh).toBeNull()
-      expect(energyChanges).toHaveBeenCalledTimes(12)
+      expect(energySums).toHaveBeenCalledTimes(12)
       expect(close).toHaveBeenCalledTimes(1)
       store.pause()
       await expect(reports.costs()).rejects.toMatchObject({ status: 409 })
@@ -47,14 +47,14 @@ describe('Energy reports', () => {
     }
   })
   it('discards an unfinished read if the owner pauses', async () => {
-    const { reports, store, energyChanges } = example()
-    energyChanges.mockImplementationOnce(async () => {
+    const { reports, store, energySums } = example()
+    energySums.mockImplementationOnce(async () => {
       store.pause()
       return {}
     })
     try {
       await expect(reports.costs()).rejects.toMatchObject({ status: 409 })
-      expect(energyChanges).toHaveBeenCalledTimes(1)
+      expect(energySums).toHaveBeenCalledTimes(1)
     } finally {
       store.close()
     }

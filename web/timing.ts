@@ -4,16 +4,18 @@ import { el, svg } from './dom.ts'
 import { dateText } from './format.ts'
 
 const clock = (h: number) => String(h).padStart(2, '0') + ':00'
-const euro = (value: number) => '€' + value.toFixed(2)
+const euro = (value: number) =>
+  value.toLocaleString('en-IE', { style: 'currency', currency: 'EUR' })
 const watts = (kw: number) => Math.round(kw * 1000).toLocaleString('en-GB') + ' W'
 const avg = ({ hours, kwh }: Pattern['slots'][number]) =>
   hours && kwh !== null ? kwh / hours : null
 const meterName = (s: { name: string; room: string }) => (s.room ? s.room + ' · ' + s.name : s.name)
 
-function profile(p: Pattern) {
+function profile(p: Pattern, rate: Rate) {
   const means = p.slots.map(avg)
   const max = Math.max(...means.map((n) => n ?? 0))
-  const peak = means.indexOf(max)
+  const peaks = means.flatMap((v, i) => (v !== null && watts(v) === watts(max) ? [i] : []))
+  const peak = peaks[0] ?? -1
   const title =
     peak < 0
       ? p.room
@@ -21,14 +23,40 @@ function profile(p: Pattern) {
         : 'No grid readings'
       : max === 0
         ? 'No draw in measured hours'
-        : 'Highest average at ' + clock(peak)
+        : peaks.length === 24
+          ? 'Steady across all 24 hours'
+          : peaks.length > 1
+            ? peaks.length + ' hours share the highest average'
+            : 'Highest average at ' + clock(peak)
+  const dayBand = (h: number) => [rate, rate.second].some((b) => b && h >= b.start && h < b.end)
+  const price = (h: number) =>
+    dayBand(h) && rate.weekdaysOnly && rate.day !== rate.night
+      ? '€' + rate.day + ' weekdays, €' + rate.night + ' weekends'
+      : '€' + (dayBand(h) ? rate.day : rate.night)
+  const pick = el(
+    'select',
+    { id: 'clock-hour' },
+    ...means.map((_, i) => el('option', { value: i }, clock(i))),
+  )
+  const value = el('span', { role: 'status' })
+  function inspect(i: number) {
+    pick.value = String(i)
+    const v = means[i]
+    value.textContent = (v == null ? 'No data' : watts(v)) + ' · ' + price(i) + ' per kWh'
+  }
+  inspect(Math.max(0, peak))
+  pick.addEventListener('change', () => inspect(Number(pick.value)))
   const bars = means.map((v, i) => {
     const x = 6 + 20 * i
     const height = v === null || max === 0 ? 0 : Math.round((124 * v) / max)
     const bar = svg(
       'g',
-      {},
+      { click: () => inspect(i) },
       svg('title', {}, clock(i) + ' · ' + (v === null ? 'No data' : watts(v))),
+      svg('rect', { x: x - 3, y: 0, width: 20, height: 172, fill: 'transparent' }),
+      dayBand(i) &&
+        rate.day !== rate.night &&
+        svg('rect', { x, y: 2, width: 14, height: 5, rx: 2, fill: 'var(--ink)' }),
       v === null
         ? svg('text', { x: x + 7, y: 133 }, '?')
         : svg('rect', {
@@ -37,7 +65,7 @@ function profile(p: Pattern) {
             width: 14,
             height: Math.max(2, height),
             rx: 4,
-            fill: i === peak ? 'var(--ink)' : 'var(--pop)',
+            fill: max > 0 && peaks.includes(i) ? 'var(--ink)' : 'var(--pop)',
           }),
       i % 4 === 0 && svg('text', { x: x + 9, y: 164 }, String(i).padStart(2, '0')),
     )
@@ -52,14 +80,16 @@ function profile(p: Pattern) {
       'div',
       {},
       el('h1', { tabindex: -1 }, title),
-      peak >= 0 &&
+      max > 0 &&
         el(
           'p',
           {},
-          watts(max) +
-            ' during the busiest clock hour, averaged over ' +
-            p.slots[peak]!.hours +
-            ' readings.',
+          peaks.length > 1
+            ? watts(max) + ' at the displayed precision.'
+            : watts(max) +
+                ' during the busiest clock hour, averaged over ' +
+                p.slots[peak]!.hours +
+                ' readings.',
         ),
       el(
         'p',
@@ -70,15 +100,30 @@ function profile(p: Pattern) {
           ' hours recorded.',
       ),
     ),
-    svg(
-      'svg',
-      {
-        viewBox: '0 0 486 172',
-        role: 'img',
-        'aria-label': 'Mean power by local hour. The table gives all values.',
-      },
-      svg('path', { d: 'M0 144H486', stroke: 'var(--line)' }),
-      ...bars,
+    el(
+      'div',
+      {},
+      svg(
+        'svg',
+        {
+          viewBox: '0 0 486 172',
+          role: 'img',
+          'aria-label': 'Mean power by local hour. The table gives all values.',
+        },
+        svg('path', { d: 'M0 144H486', stroke: 'var(--line)' }),
+        ...bars,
+      ),
+      rate.day !== rate.night &&
+        el(
+          'small',
+          {},
+          'Top marks show the ' +
+            (rate.day > rate.night ? 'higher' : 'lower') +
+            ' price' +
+            (rate.weekdaysOnly ? ' on weekdays.' : '.'),
+        ),
+      el('label', { for: 'clock-hour' }, 'Inspect ', pick),
+      value,
     ),
   )
 }
@@ -86,13 +131,15 @@ function profile(p: Pattern) {
 function shift(p: Pattern, rate: Rate) {
   const spread = Math.abs(rate.day - rate.night)
   const panel = el('section', {}, el('h2', {}, 'What if you changed the time?'))
-  if (!spread || p.expensive === null) {
+  if (!spread || !p.expensive) {
     panel.append(
       el(
         'p',
         {},
         spread
-          ? 'No measured use in the higher price band.'
+          ? p.expensive === 0
+            ? 'Zero use recorded at the higher price.'
+            : 'No readings at the higher price.'
           : 'The same price applies at all hours.',
       ),
     )
@@ -105,7 +152,8 @@ function shift(p: Pattern, rate: Rate) {
   const update = () => {
     const moved = (available * Number(slider.value)) / 100
     share.textContent = slider.value + '%'
-    output.textContent = euro(moved * spread) + ' less for ' + moved.toFixed(1) + ' kWh moved'
+    output.textContent =
+      euro(moved * spread) + ' less for ' + moved.toFixed(1) + ' kWh moved over the 12 months'
   }
   update()
   slider.addEventListener('input', update)
@@ -116,7 +164,7 @@ function shift(p: Pattern, rate: Rate) {
       'p',
       {},
       available.toFixed(1) +
-        ' kWh at the higher price. ' +
+        ' kWh at the higher price over the 12 months. ' +
         windows +
         (rate.weekdaysOnly ? ' on weekdays' : ' every day') +
         ' cost €' +
@@ -222,7 +270,7 @@ function trend(report: Report) {
         watts(Math.abs(lead.delta)) +
         (lead.delta > 0 ? ' more' : ' less') +
         ' in ' +
-        month +
+        dateText(month + '-01').slice(2) +
         '.'
       : comparable.length
         ? 'No change reached one watt.'
@@ -233,6 +281,7 @@ function trend(report: Report) {
     el('h2', {}, 'Largest recent change'),
     el('p', {}, headline),
     lead &&
+      Math.abs(lead.delta) >= 0.001 &&
       el(
         'p',
         {},
@@ -245,7 +294,8 @@ function trend(report: Report) {
       'small',
       {},
       comparable.length +
-        ' devices with four complete months. A seasonal change or a new connection can explain a difference.',
+        (comparable.length === 1 ? ' device' : ' devices') +
+        ' with four complete months. A seasonal change or a new connection can explain a difference.',
     ),
   )
 }
@@ -260,7 +310,7 @@ export function mountTiming(root: HTMLElement, report: Report) {
   function draw() {
     const p = report.patterns[Number(pick.value)]!
     panel.replaceChildren(
-      profile(p),
+      profile(p, report.rate),
       el('div', { class: 'timing-split' }, shift(p, report.rate), overnight(p)),
       details(p),
     )

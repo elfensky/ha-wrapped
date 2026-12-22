@@ -31,10 +31,11 @@ function pageHeader(active: string) {
         el('a', { href: '#' + id, 'aria-current': id === active ? 'page' : undefined }, title),
       )
   }
-  header.replaceChildren(brand, menu)
+  header.replaceChildren(brand, ...(home.energy ? [menu] : []))
 }
 
 function recap(focus = true) {
+  if (location.hash && location.hash !== '#recap') history.replaceState(null, '', '#recap')
   document.body.className = 'reading'
   pageHeader('recap')
   mountRecap(root, api, setup)
@@ -85,9 +86,10 @@ function navigate(focus = true) {
   if (
     home.energy &&
     (page === 'costs' || page === 'timing' || (page === 'solar' && home.energy.solar))
-  )
+  ) {
     void energy(page)
-  else recap(focus)
+    if (focus) header.querySelector<HTMLElement>('a[aria-current]')?.focus()
+  } else recap(focus)
 }
 
 async function start() {
@@ -98,7 +100,10 @@ async function start() {
     home = await api.recap('week', '')
     if (home.ids.length || home.removed.length) navigate(false)
     else mountSetup(root, api, recap)
-    if (home.energy) window.addEventListener('hashchange', () => navigate())
+    if (home.energy)
+      window.addEventListener('hashchange', () => {
+        if (document.body.classList.contains('reading')) navigate()
+      })
   } catch (error) {
     root.replaceChildren(opening(messageOf(error), start))
   }

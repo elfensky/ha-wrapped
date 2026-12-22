@@ -105,6 +105,7 @@ function opening(data: Costs, rooms: Series[]) {
   const kwh = known.reduce((sum, r) => sum + r.total.kwh!, 0)
   const first = known[0]
   const partial = rooms.some((r) => !full(r.total))
+  const grid = data.grid.total
   return el(
     'div',
     { class: 'cost-cover' },
@@ -130,6 +131,18 @@ function opening(data: Costs, rooms: Series[]) {
       first &&
         partial &&
         el('p', {}, 'Missing readings can change the ranking. Totals include measured hours only.'),
+      grid.cost !== null &&
+        el(
+          'p',
+          {},
+          'Grid import · ' + price(grid) + '. ',
+          first &&
+            !partial &&
+            full(grid) &&
+            grid.cost > 0 &&
+            cost <= grid.cost &&
+            'Devices account for ' + amount((100 * cost) / grid.cost, '%') + ' of grid cost.',
+        ),
       !first &&
         el(
           'p',
@@ -250,15 +263,28 @@ function monthlyTable(months: string[], current: Series) {
 }
 
 function pattern(months: string[], current: Series) {
-  if (!full(current.total) || current.months.length !== 12 || !current.months.every(full))
+  const complete = months.flatMap((month, i) => {
+    const u = current.months[i]!
+    return full(u) ? [{ month, cost: u.cost! }] : []
+  })
+  const peak = Math.max(...complete.map((u) => u.cost))
+  const leaders = complete.filter((u) => money(u.cost) === money(peak)).map((u) => u.month)
+  if (complete.length < 12) {
+    const best =
+      leaders.length === 1
+        ? 'Highest complete month was ' + monthText(leaders[0]!) + ' at ' + money(peak) + '. '
+        : leaders.length > 1
+          ? leaders.length + ' complete months shared the high of ' + money(peak) + '. '
+          : ''
     return el(
       'p',
       {},
-      'Monthly comparisons need a full year of readings. A question mark means no data. Dashed bars show partial months.',
+      best,
+      complete.length +
+        ' of 12 complete months. A question mark means no data. Dashed bars show partial months.',
     )
-  const costs = current.months.map((u) => u.cost!)
-  const peak = Math.max(...costs)
-  const leaders = months.filter((_, i) => money(costs[i]!) === money(peak))
+  }
+  const costs = complete.map((u) => u.cost)
   if (leaders.length === 12) return el('p', {}, `Every month came to ${money(peak)}.`)
   const headline =
     leaders.length === 1
@@ -303,7 +329,7 @@ function monthBars(months: string[], current: Series) {
   const output = el('output')
   const bars = current.months.map((u, i) => {
     const label = monthText(months[i]!)
-    const height = u.cost === null ? 100 : (u.cost / max) * 100
+    const height = u.cost === null ? 100 : Math.max(3, (u.cost / max) * 100)
     const state = u.cost === null ? 'absent' : full(u) ? 'measured' : 'part'
     const bar = el(
       'button',

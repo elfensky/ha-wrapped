@@ -19,6 +19,24 @@ it('allows a homeowner to price just the share they could shift, with the grid s
   expect(root.querySelectorAll('tbody tr')).toHaveLength(24)
   expect(root.textContent).toContain('Workstation')
 })
+
+it('shows tied highs, selectable prices and no shift slider at zero use', async () => {
+  const data = await demoEnergy().costs()
+  const p = data.patterns[0]!
+  for (const s of p.slots) s.kwh = s.hours * 0.04
+  const root = document.createElement('main')
+  mountTiming(root, data)
+  expect(root.querySelector('h1')!.textContent).toContain('all 24 hours')
+  const pick = root.querySelector<HTMLSelectElement>('#clock-hour')!
+  pick.value = '7'
+  pick.dispatchEvent(new Event('change'))
+  expect(root.querySelector('.day-shape [role=status]')!.textContent).toMatch(/40 W.*0.36/)
+  for (const s of p.slots) s.kwh = 0
+  p.expensive = 0
+  mountTiming(root, data)
+  expect(root.querySelector('input')).toBeNull()
+  expect(root.textContent).not.toContain('busiest')
+})
 it('never invents overnight use or savings when measurements are missing', async () => {
   const data = await demoEnergy().costs()
   const p = data.patterns[0]!
